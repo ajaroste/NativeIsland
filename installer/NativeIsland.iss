@@ -4,7 +4,7 @@
 [Setup]
 AppName=NativeIsland
 AppId=NativeIsland
-AppVersion=0.8.11
+AppVersion=0.8.12
 DefaultDirName={localappdata}\Programs\NativeIsland
 PrivilegesRequired=lowest
 DefaultGroupName=NativeIsland

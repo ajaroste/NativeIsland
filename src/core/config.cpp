@@ -9,6 +9,10 @@
 #include <string_view>
 #include <stdexcept>
 #include <sstream>
+#include <future>
+#include <winrt/Windows.ApplicationModel.h>
+#include <winrt/Windows.Foundation.h>
+#include "core/diagnostics.hpp"
 
 namespace ni {
 namespace {
@@ -181,25 +185,73 @@ bool Config::save() const {
   return ok && MoveFileExW(temporary.c_str(),path().c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
 }
 
-bool set_startup(bool enabled) {
-  HKEY key{};
-  if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, nullptr,
-                      0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS) return false;
-  bool ok{};
-  if (enabled) {
-    wchar_t exe[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    std::wstring value = L"\"" + std::wstring(exe) + L"\"";
-    wchar_t family[PACKAGE_FAMILY_NAME_MAX_LENGTH+1]{};UINT32 size=static_cast<UINT32>(std::size(family));
-    if(GetCurrentPackageFamilyName(&size,family)==ERROR_SUCCESS){wchar_t directory[MAX_PATH]{};GetWindowsDirectoryW(directory,MAX_PATH);value=L"\""+std::wstring(directory)+L"\\explorer.exe\" shell:AppsFolder\\"+family+L"!App";}
-    ok = RegSetValueExW(key, L"NativeIsland", 0, REG_SZ,
-      reinterpret_cast<const BYTE*>(value.c_str()), static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
-  } else {
-    const auto result = RegDeleteValueW(key, L"NativeIsland");
-    ok = result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND;
+namespace {
+constexpr wchar_t startup_run_key[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t startup_run_value[]=L"NativeIsland";
+
+bool clear_legacy_startup() {
+  const auto result=RegDeleteKeyValueW(HKEY_CURRENT_USER,startup_run_key,startup_run_value);
+  if(result==ERROR_SUCCESS||result==ERROR_FILE_NOT_FOUND||result==ERROR_PATH_NOT_FOUND)return true;
+  diagnostic("startup-legacy-remove-failed",result);
+  return false;
+}
+
+bool update_packaged_startup(bool enabled) {
+  using winrt::Windows::ApplicationModel::StartupTask;
+  using winrt::Windows::ApplicationModel::StartupTaskState;
+  try {
+    // The Win32 UI owns an STA. Wait for these asynchronous APIs on an MTA.
+    return std::async(std::launch::async,[enabled]{
+      winrt::init_apartment();
+      struct Apartment { ~Apartment(){winrt::uninit_apartment();} } apartment;
+      auto task=StartupTask::GetAsync(L"NativeIslandLogon").get();
+      auto state=task.State();
+      const auto active=[](StartupTaskState value){
+        return value==StartupTaskState::Enabled||value==StartupTaskState::EnabledByPolicy;
+      };
+      bool newly_enabled=false;
+      if(enabled&&state==StartupTaskState::Disabled){
+        state=task.RequestEnableAsync().get();
+        newly_enabled=state==StartupTaskState::Enabled;
+      }else if(!enabled&&state==StartupTaskState::Enabled){
+        task.Disable();
+        state=task.State();
+      }
+      diagnostic("startup-task-state",static_cast<unsigned long>(state));
+      if(!clear_legacy_startup()){
+        if(newly_enabled)task.Disable();
+        return false;
+      }
+      return active(state)==enabled;
+    }).get();
+  }catch(const winrt::hresult_error& error){
+    diagnostic("startup-task-error",static_cast<unsigned long>(error.code().value));
+  }catch(...){
+    diagnostic("startup-task-error",ERROR_UNHANDLED_EXCEPTION);
   }
+  return false;
+}
+}
+
+bool packaged_startup() {
+  UINT32 size=0;
+  return GetCurrentPackageFamilyName(&size,nullptr)==ERROR_INSUFFICIENT_BUFFER;
+}
+
+bool set_startup(bool enabled) {
+  if(packaged_startup())return update_packaged_startup(enabled);
+  if(!enabled)return clear_legacy_startup();
+  wchar_t exe[32768]{};
+  const DWORD length=GetModuleFileNameW(nullptr,exe,static_cast<DWORD>(std::size(exe)));
+  if(!length||length>=std::size(exe))return false;
+  const std::wstring value=L"\""+std::wstring(exe,length)+L"\" --windows-logon";
+  HKEY key{};
+  if(RegCreateKeyExW(HKEY_CURRENT_USER,startup_run_key,0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)!=ERROR_SUCCESS)
+    return false;
+  const auto result=RegSetValueExW(key,startup_run_value,0,REG_SZ,reinterpret_cast<const BYTE*>(value.c_str()),
+                                   static_cast<DWORD>((value.size()+1)*sizeof(wchar_t)));
   RegCloseKey(key);
-  return ok;
+  return result==ERROR_SUCCESS;
 }
 }
 

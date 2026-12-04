@@ -47,5 +47,6 @@ struct Config {
 };
 
 bool set_startup(bool enabled);
+bool packaged_startup();
 }
 

@@ -6,6 +6,7 @@
 #include <cmath>
 #include "ui/notification_motion.hpp"
 #include "ui/notification_layout.hpp"
+#include "rendering/frame_timings.hpp"
 
 namespace ni {
 HRESULT DCompRenderer::initialize(HWND window,UINT width,UINT height,float dpi) {
@@ -33,6 +34,8 @@ HRESULT DCompRenderer::create_device_resources() {
 }
 HRESULT DCompRenderer::create_size_resources(UINT width,UINT height) {
   if(!context_||!width||!height)return S_FALSE;
+  page_bitmap_.reset();
+  invalidate_page();
   context_->SetTarget(nullptr); target_bitmap_.reset(); HRESULT hr{};
   if(swap_chain_)hr=swap_chain_->ResizeBuffers(2,width,height,DXGI_FORMAT_B8G8R8A8_UNORM,swap_flags_);
   else {
@@ -58,6 +61,7 @@ HRESULT DCompRenderer::create_size_resources(UINT width,UINT height) {
   context_->SetTarget(target_bitmap_.get());context_->SetDpi(dpi_,dpi_);return dcomp_->Commit();
 }
 HRESULT DCompRenderer::resize(UINT width,UINT height,float dpi) {
+  if(!context_||!visual_||!width||!height)return S_FALSE;
   if(width==width_&&height==height_&&dpi==dpi_&&target_bitmap_)return S_OK;
   const bool dpi_changed=dpi_!=dpi;width_=width;height_=height;dpi_=dpi;
   if(!target_bitmap_||dpi_changed||width>capacity_width_||height>capacity_height_){
@@ -156,18 +160,74 @@ ComPtr<ID2D1Geometry> DCompRenderer::island_geometry(float w,float h,float r,boo
   sink->AddLine(D2D1::Point2F(w-r,h));sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(w,h-r),D2D1::SizeF(r,r),0,D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,D2D1_ARC_SIZE_SMALL));
   sink->AddLine(D2D1::Point2F(w,16));sink->AddBezier(D2D1::BezierSegment(D2D1::Point2F(w,7.164f),D2D1::Point2F(w+7.164f,0),D2D1::Point2F(w+16,0)));sink->AddLine(D2D1::Point2F(-16,0));sink->EndFigure(D2D1_FIGURE_END_CLOSED);if(FAILED(sink->Close()))return result;path->QueryInterface(__uuidof(ID2D1Geometry),reinterpret_cast<void**>(result.put()));return result;
 }
+void DCompRenderer::draw_page(float width,const SystemSnapshot& system,const MediaSnapshot& media,float island_width,float island_height) {
+  navigation(width);
+  auto layer=D2D1::LayerParameters1();
+  layer.opacity=view_->page_opacity;
+  context_->PushLayer(layer,nullptr);
+  switch(view_->page){
+    case Page::widgets:widgets(system,width);break;
+    case Page::media:media_page(media,width);break;
+    case Page::sound:audio_controls(width);break;
+    case Page::tasks:tasks_page(width);break;
+    case Page::files:files_page(width);break;
+    case Page::clipboard:clipboard_page(width);break;
+    case Page::applications:applications_page(width);break;
+    case Page::reminders:reminders_page(width);break;
+  }
+  if(island_height>0&&!system.bluetooth_audio.empty()&&(view_->page==Page::media||view_->page==Page::widgets)){
+    const float base=island_height-(view_->notice.empty()?0.f:34.f);
+    icon(Icon::bluetooth,20,base-24,15,view_->theme.accent);
+    draw_text(system.bluetooth_audio.front(),D2D1::RectF(44,base-28,island_width-18,base-5),11,
+              D2D1::ColorF(view_->theme.secondary));
+  }
+  context_->PopLayer();
+}
+
+HRESULT DCompRenderer::cache_page(float width,const SystemSnapshot& system,const MediaSnapshot& media) {
+  if(page_width_==width)return S_OK;
+  if(!page_bitmap_){
+    const auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
+      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),dpi_,dpi_);
+    const auto hr=context_->CreateBitmap(D2D1::SizeU(capacity_width_,capacity_height_),nullptr,0,&props,page_bitmap_.put());
+    if(FAILED(hr))return hr;
+  }
+  context_->SetTarget(page_bitmap_.get());
+  context_->BeginDraw();
+  context_->SetTransform(D2D1::Matrix3x2F::Translation(shadow_padding,shadow_padding));
+  context_->Clear(D2D1::ColorF(0,0.f));
+  draw_page(width,system,media);
+  const auto hr=context_->EndDraw();
+  context_->SetTarget(target_bitmap_.get());
+  if(SUCCEEDED(hr)){page_hits_.swap(hits_);page_width_=width;}
+  hits_.clear();
+  return hr;
+}
+
 HRESULT DCompRenderer::render(const SystemSnapshot& system,const MediaSnapshot& media,const ViewModel& view,bool frame_ready) {
   if(!context_||!target_bitmap_)return S_FALSE;
-  if(frame_ready_&&!frame_ready)WaitForSingleObjectEx(frame_ready_,50,FALSE);
+  if(frame_ready_&&!frame_ready){FrameSection wait(&FrameTimings::wait);WaitForSingleObjectEx(frame_ready_,50,FALSE);}
+  HRESULT hr;
+  {
+  FrameSection draw(&FrameTimings::draw);
   if(cached_accent_!=view.theme.accent||cached_background_!=view.theme.background){icons_.clear();cached_accent_=view.theme.accent;cached_background_=view.theme.background;}
-  view_=&view;hits_.clear();context_->BeginDraw();context_->Clear(D2D1::ColorF(0,0.f));
+  view_=&view;hits_.clear();
+  const float w=width_*96.f/dpi_-2*shadow_padding,h=height_*96.f/dpi_-2*shadow_padding,progress=std::clamp(view.expansion,0.f,1.f);
+  const float content_width=std::max(w,view.content_width);
+  motion_x_=view.notice.empty()?0:notification_shake(view.notice_kind,view.notice_age,view.reduced_motion);
+  bool cached=false;
+  const bool moving_bluetooth=!system.bluetooth_audio.empty()&&(view.page==Page::media||view.page==Page::widgets);
+  if(frame_ready&&progress>.15f&&view.notice.empty()&&!moving_bluetooth&&capture_path_.empty()){
+    const auto cache=cache_page(content_width,system,media);
+    if(cache==D2DERR_RECREATE_TARGET){view_=nullptr;return cache;}
+    cached=SUCCEEDED(cache);
+  }
+  context_->BeginDraw();context_->Clear(D2D1::ColorF(0,0.f));
   const bool windows_notice=view.notice_kind==8&&!view.notice.empty();
   update_notice_image(windows_notice?view.notice_logo:nullptr,notice_logo_source_,notice_logo_bitmap_);
   update_notice_image(windows_notice?view.notice_portrait:nullptr,notice_portrait_source_,notice_portrait_bitmap_);
   for(auto it=clip_images_.begin();it!=clip_images_.end();)if(std::none_of(view.clipboard.begin(),view.clipboard.end(),[&](auto& entry){return entry.id==it->first;}))it=clip_images_.erase(it);else ++it;
-  motion_x_=view.notice.empty()?0:notification_shake(view.notice_kind,view.notice_age,view.reduced_motion);
   context_->SetTransform(D2D1::Matrix3x2F::Translation(shadow_padding+motion_x_,shadow_padding));
-  const float w=width_*96.f/dpi_-2*shadow_padding,h=height_*96.f/dpi_-2*shadow_padding,progress=std::clamp(view.expansion,0.f,1.f);
   const float radius=h/2+(30-h/2)*progress;
   for(int spread=12;spread>0;--spread) {
     float s=static_cast<float>(spread);box(D2D1::RectF(-s,-s*.45f,w+s,h+s),radius+s,0,view.shadow*.014f);
@@ -192,14 +252,12 @@ HRESULT DCompRenderer::render(const SystemSnapshot& system,const MediaSnapshot& 
     auto layer=D2D1::LayerParameters1();float reveal=std::clamp((progress-.15f)/.6f,0.f,1.f);layer.opacity=reveal*reveal*(3-2*reveal);context_->PushLayer(layer,nullptr);
     auto capsule_layer=D2D1::LayerParameters1();capsule_layer.geometricMask=shape.get();context_->PushLayer(capsule_layer,nullptr);
     // Keep page layout at its final width; reveal it through the animated mask.
-    float content_width=std::max(w,view.content_width);
-    navigation(content_width);auto page_layer=D2D1::LayerParameters1();page_layer.opacity=view.page_opacity;context_->PushLayer(page_layer,nullptr);
-    switch(view.page) {case Page::widgets:widgets(system,content_width);break;case Page::media:media_page(media,content_width);break;case Page::sound:audio_controls(content_width);break;case Page::tasks:tasks_page(content_width);break;case Page::files:files_page(content_width);break;case Page::clipboard:clipboard_page(content_width);break;case Page::applications:applications_page(content_width);break;case Page::reminders:reminders_page(content_width);break;}
-    if(!system.bluetooth_audio.empty()&&(view.page==Page::media||view.page==Page::widgets)) {
-      float base=h-(view.notice.empty()?0.f:34.f);icon(Icon::bluetooth,20,base-24,15,view.theme.accent);
-      draw_text(system.bluetooth_audio.front(),D2D1::RectF(44,base-28,w-18,base-5),11,D2D1::ColorF(view.theme.secondary));
-    }
-    context_->PopLayer();
+    if(cached){
+      const auto size=page_bitmap_->GetSize();
+      context_->DrawBitmap(page_bitmap_.get(),D2D1::RectF(-shadow_padding,-shadow_padding,
+        size.width-shadow_padding,size.height-shadow_padding));
+      hits_=page_hits_;
+    }else draw_page(content_width,system,media,w,h);
     context_->PopLayer();context_->PopLayer();
   }
   if(!view.notice.empty()){
@@ -252,7 +310,13 @@ HRESULT DCompRenderer::render(const SystemSnapshot& system,const MediaSnapshot& 
     if(view.notice_kind==0)box(D2D1::RectF(47,y+31,47+(w-65)*view.notice_value,y+33),1,view.theme.accent);
     context_->PopLayer();
   }
-  HRESULT hr=context_->EndDraw();if(SUCCEEDED(hr)&&!capture_path_.empty())hr=capture();if(SUCCEEDED(hr))hr=swap_chain_->Present(1,0);if(SUCCEEDED(hr))hr=dcomp_->Commit();view_=nullptr;return hr;
+  hr=context_->EndDraw();
+  }
+  if(SUCCEEDED(hr)&&!capture_path_.empty())hr=capture();
+  if(SUCCEEDED(hr)){FrameSection present(&FrameTimings::present);hr=swap_chain_->Present(1,frame_ready?DXGI_PRESENT_DO_NOT_WAIT:0);}
+  if(SUCCEEDED(hr)){FrameSection commit(&FrameTimings::commit);hr=dcomp_->Commit();}
+  view_=nullptr;
+  return hr;
 }
 HRESULT DCompRenderer::capture() {
   ComPtr<ID2D1Bitmap1> copy;auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ|D2D1_BITMAP_OPTIONS_CANNOT_DRAW,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
@@ -275,6 +339,7 @@ HRESULT DCompRenderer::capture() {
   copy->Unmap();capture_path_.clear();return hr;
 }
 void DCompRenderer::discard_device() {
+  page_bitmap_.reset();invalidate_page();page_hits_.clear();hits_.clear();
   if(frame_ready_){CloseHandle(frame_ready_);frame_ready_=nullptr;}capacity_width_=capacity_height_=0;swap_flags_=0;
   app_icons_.clear();file_icons_.clear();clip_images_.clear();opacity_effect_.reset();artwork_.reset();artwork_version_=0;notice_logo_bitmap_.reset();notice_logo_source_.reset();notice_portrait_bitmap_.reset();notice_portrait_source_.reset();formats_.clear();notice_formats_.clear();icons_.clear();svg_context_.reset();brush_.reset();
   if(context_)context_->SetTarget(nullptr);target_bitmap_.reset();context_.reset();swap_chain_.reset();visual_.reset();dcomp_target_.reset();dcomp_.reset();

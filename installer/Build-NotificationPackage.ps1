@@ -10,6 +10,7 @@ $stagePath=Join-Path $repoRoot ('out\msix-stage-'+[Guid]::NewGuid().ToString('N'
 $outputPath=Join-Path $repoRoot 'installer\Output'
 New-Item -ItemType Directory -Path (Join-Path $stagePath 'Assets'),$outputPath -Force | Out-Null
 Copy-Item -LiteralPath $binaryPath -Destination (Join-Path $stagePath 'NativeIsland.exe')
+Copy-Item -LiteralPath (Join-Path (Split-Path $binaryPath -Parent) 'NativeIslandStartup.exe') -Destination $stagePath
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'AppxManifest.xml') -Destination (Join-Path $stagePath 'AppxManifest.xml')
 Copy-Item -LiteralPath (Join-Path $repoRoot 'assets\LUCIDE-LICENSE.txt') -Destination $stagePath
 Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $stagePath

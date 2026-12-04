@@ -28,6 +28,7 @@ public:
                  const ViewModel& view,bool frame_ready=false);
   const std::vector<HitTarget>& hit_targets() const { return hits_; }
   void capture_next(const std::wstring& path){capture_path_=path;}
+  void invalidate_page(){page_width_=0;}
   void discard_device();
 private:
   HRESULT create_device_resources();
@@ -42,6 +43,8 @@ private:
   void icon(Icon icon, float x, float y, float size, unsigned color);
   void button(D2D1_RECT_F rect, Icon icon, Action action, size_t index = 0, bool enabled = true);
   void navigation(float width);
+  void draw_page(float width,const SystemSnapshot& system,const MediaSnapshot& media,float island_width=0,float island_height=0);
+  HRESULT cache_page(float width,const SystemSnapshot& system,const MediaSnapshot& media);
   void widgets(const SystemSnapshot& system, float width);
   void media_page(const MediaSnapshot& media, float width);
   void audio_controls(float width);
@@ -53,6 +56,9 @@ private:
   ComPtr<ID2D1Geometry> island_geometry(float w,float h,float radius,bool droplet);
   const ViewModel* view_{};
   std::vector<HitTarget> hits_;
+  std::vector<HitTarget> page_hits_;
+  ComPtr<ID2D1Bitmap1> page_bitmap_;
+  float page_width_{};
   ComPtr<ID2D1SolidColorBrush> brush_;
   ComPtr<ID2D1DeviceContext5> svg_context_;
   std::map<std::pair<int,unsigned>, ComPtr<ID2D1SvgDocument>> icons_;

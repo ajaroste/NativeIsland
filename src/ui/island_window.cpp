@@ -15,11 +15,13 @@
 #include "services/clipboard_history.hpp"
 #include "ui/island_shape.hpp"
 #include "ui/notification_layout.hpp"
+#include "rendering/frame_timings.hpp"
 
 namespace ni {
 namespace {
 constexpr wchar_t kClassName[] = L"NativeIslandOverlay";
 constexpr UINT kTelemetry = WM_APP + 1, kTray = WM_APP + 2, kCalendar=WM_APP+3, kAnimate = 1, kFullscreen = 2, kCollapseDelay = 3, kPageFade = 4, kAutoExit=5,kWaves=6,kNotice=7,kReminders=8,kReminderDelivery=9;
+enum : WPARAM { SystemChanged, MediaChanged, AudioChanged, AppsChanged };
 enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders };
 constexpr UINT kWindowsNotifications=10;
 struct MonitorSelect { int requested{}; int non_primary{1}; HMONITOR result{}; };
@@ -41,10 +43,11 @@ IslandWindow::IslandWindow(HINSTANCE instance) : instance_(instance), config_(Co
 }
 IslandWindow::~IslandWindow() { reminder_window_.close();google_calendar_.stop();search_.close();audio_.stop();settings_.close();apps_.stop();monitor_.stop(); media_.stop(); remove_tray(); }
 
-bool IslandWindow::create(bool verification) {
+bool IslandWindow::create(bool verification,bool logon) {
   verification_=verification;
   if(!verification)audio_favorites_.load();
-  if(config_.start_with_windows&&!verification)set_startup(true);
+  if(!verification&&!logon&&(config_.start_with_windows||packaged_startup()))
+    set_startup(config_.start_with_windows);
   INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_BAR_CLASSES|ICC_WIN95_CLASSES};InitCommonControlsEx(&controls);
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   WNDCLASSEXW wc{sizeof(wc)}; wc.hInstance = instance_; wc.lpfnWndProc = window_proc; wc.lpszClassName = kClassName;
@@ -62,21 +65,27 @@ bool IslandWindow::create(bool verification) {
   BOOL dark = TRUE; DwmSetWindowAttribute(window_, 20, &dark, sizeof(dark));
   drop_target_=new DropTarget;
   drop_target_->hovering=[this](bool active){view_.drop_active=active;if(active){KillTimer(window_,kCollapseDelay);view_.page=Page::files;view_.page_opacity=1;view_.scroll=0;KillTimer(window_,kPageFade);set_expanded(true);}else schedule_collapse();render();};
-  drop_target_->dropped=[this](std::vector<std::wstring> paths){for(auto& path:paths)if(files_.size()<32&&std::find(files_.begin(),files_.end(),path)==files_.end())files_.push_back(std::move(path));view_.page=Page::files;view_.scroll=0;set_expanded(true,true);render();};
+  drop_target_->dropped=[this](std::vector<std::wstring> paths){for(auto& path:paths)if(view_.files.size()<32&&std::find(view_.files.begin(),view_.files.end(),path)==view_.files.end())view_.files.push_back(std::move(path));view_.page=Page::files;view_.scroll=0;set_expanded(true,true);render();};
   if(FAILED(RegisterDragDrop(window_,drop_target_))){drop_target_->Release();drop_target_=nullptr;DragAcceptFiles(window_,TRUE);}
   add_tray();
   if(!verification&&config_.hotkey_key&&!RegisterHotKey(window_,1,config_.hotkey_modifiers|MOD_NOREPEAT,config_.hotkey_key))MessageBoxW(window_,L"Gizleme kısayolu başka bir uygulama tarafından kullanılıyor. Ayarlardan farklı bir kısayol seçin.",L"NativeIsland",MB_OK|MB_ICONWARNING);
   if (config_.clipboard_history&&!verification) AddClipboardFormatListener(window_);
-  ShowWindow(window_, SW_SHOWNOACTIVATE); render();
-  monitor_.start([hwnd = window_] { PostMessageW(hwnd, kTelemetry, 0, 0); });
-  media_.start([hwnd = window_] { PostMessageW(hwnd, kTelemetry, 0, 0); });
-  audio_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,0,0);});
-  apps_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,0,0);},!verification);
   if(!verification)reminders_.load();
+  update_theme();
+  update_reminder_view();
+  planned_width_=config_.collapsed_width;
+  planned_height_=config_.collapsed_height;
+  resize_for_content();
+  ShowWindow(window_, SW_SHOWNOACTIVATE); render();
+  monitor_.start([hwnd = window_] { PostMessageW(hwnd, kTelemetry, SystemChanged, 0); });
+  media_.start([hwnd = window_] { PostMessageW(hwnd, kTelemetry, MediaChanged, 0); });
+  audio_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,AudioChanged,0);});
+  apps_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,AppsChanged,0);},!verification);
   google_calendar_.start(reminders_,[hwnd=window_]{PostMessageW(hwnd,kCalendar,0,0);},!verification);
   if(!verification){windows_notifications_.enable(config_.windows_notifications);SetTimer(window_,kWindowsNotifications,1000,nullptr);SetTimer(window_,kReminders,30000,nullptr);PostMessageW(window_,kCalendar,0,0);}
   if(verification){wchar_t executable[2048]{};GetModuleFileNameW(nullptr,executable,2048);apps_.add(executable);}
   SetTimer(window_, kFullscreen, 1000, nullptr);
+  if(logon)diagnostic("logon-ui-ready");
   return true;
 }
 
@@ -84,9 +93,9 @@ void IslandWindow::select_task_list(){auto g=google_calendar_.snapshot();HMENU m
 int IslandWindow::run() {
   MSG message{};
   for(;;){
-    HANDLE frame=animation_.active()?renderer_.frame_ready():nullptr;
-    DWORD ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,frame?100:INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
-    if(frame&&(ready==WAIT_OBJECT_0||ready==WAIT_TIMEOUT))animate(ready==WAIT_OBJECT_0);
+    HANDLE frame=pending_frame();
+    DWORD ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+    if(frame&&ready==WAIT_OBJECT_0)animate(true);
     while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
       if(message.message==WM_QUIT)return static_cast<int>(message.wParam);
       if(!settings_.translate(message)&&!reminder_window_.translate(message)&&!task_entry_.translate(message)){TranslateMessage(&message);DispatchMessageW(&message);}
@@ -94,6 +103,88 @@ int IslandWindow::run() {
   }
 }
 int IslandWindow::run_for(unsigned milliseconds){SetTimer(window_,kAutoExit,milliseconds,nullptr);return run();}
+
+int IslandWindow::profile_hover(const std::filesystem::path& output) {
+  using Clock = FrameTimings::Clock;
+  std::ofstream report(output);
+  if(!report)return 1;
+  report<<"shape,scenario,frame_ms,window_ms,resize_ms,data_ms,pacing_ms,wait_ms,draw_ms,present_ms,commit_ms\n";
+  KillTimer(window_,kFullscreen);
+  config_=Config{};
+  config_.hover_expand=true;
+  config_.auto_collapse=false;
+  view_.page=Page::widgets;
+  update_theme();
+  for(int shape : {0,1}){
+    config_.island_shape=shape;
+    position();
+    render();
+    auto hit=[&](int x,int y){
+      POINT point{x,y};ClientToScreen(window_,&point);
+      return SendMessageW(window_,WM_NCHITTEST,0,MAKELPARAM(point.x,point.y));
+    };
+    auto enter=[&]{
+      RECT client{};GetClientRect(window_,&client);
+      SendMessageW(window_,WM_MOUSEMOVE,0,MAKELPARAM(client.right/2,dip_to_px(shadow_padding+18,dpi_)));
+    };
+    auto leave=[&]{
+      SendMessageW(window_,WM_MOUSELEAVE,0,0);
+      set_expanded(false);
+    };
+    for(int pass=0;pass<4;++pass){
+      for(int phase=0;phase<(pass==3?4:2);++phase){
+        auto last=Clock::now();
+        if(phase%2==0){
+          if(hit(static_cast<int>(width_.value())/2+dip_to_px(shadow_padding,dpi_),
+                 dip_to_px(shadow_padding+18,dpi_))!=HTCLIENT||hit(0,0)!=HTTRANSPARENT)return 2;
+          enter();
+        }else leave();
+        bool measuring=animation_.active();
+        auto end=last+std::chrono::milliseconds(pass==3&&phase<3?70:500);
+        FrameTimings sample;
+        while(Clock::now()<end){
+          frame_timings=&sample;
+          HANDLE frame=pending_frame();
+          const auto waiting=Clock::now();
+          const auto ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,10,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+          if(frame)sample.pacing+=std::chrono::duration<double,std::milli>(Clock::now()-waiting).count();
+          if(frame&&ready==WAIT_OBJECT_0)animate(true);
+          MSG message{};
+          while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
+            TranslateMessage(&message);DispatchMessageW(&message);
+          }
+          frame_timings=nullptr;
+          if(!measuring||!sample.animated||sample.draw==0){
+            const double pacing=sample.pacing;
+            sample={};sample.pacing=pacing;
+            continue;
+          }
+          const auto now=Clock::now();
+          report<<shape<<','<<(pass==0&&phase==0?"first":pass==3?"reversal":"repeat")<<','
+                <<std::chrono::duration<double,std::milli>(now-last).count()<<','<<sample.window<<','
+                <<sample.resize<<','<<sample.data<<','<<sample.pacing<<','<<sample.wait<<','<<sample.draw<<','
+                <<sample.present<<','<<sample.commit<<'\n';
+          last=now;sample={};measuring=animation_.active();
+        }
+        if(phase%2==0&&pass!=3){
+          if(state_!=State::expanded||animation_.active())return 5;
+          const auto& targets=renderer_.hit_targets();
+          const auto settings=std::find_if(targets.begin(),targets.end(),[](const auto& target){
+            return target.action==Action::settings;
+          });
+          if(settings==targets.end())return 6;
+          const POINT point{
+            dip_to_px(static_cast<int>((settings->rect.left+settings->rect.right)/2)+shadow_padding,dpi_),
+            dip_to_px(static_cast<int>((settings->rect.top+settings->rect.bottom)/2)+shadow_padding,dpi_)
+          };
+          if(hit(point.x,point.y)!=HTCLIENT||hit_at(point)!=std::distance(targets.begin(),settings))return 7;
+        }
+      }
+      if(expanded_||animation_.active()||std::abs(width_.value()-dip_to_px(config_.collapsed_width,dpi_))>1)return 3;
+    }
+  }
+  return report?0:4;
+}
 
 int IslandWindow::export_previews(const std::filesystem::path& directory) {
   std::error_code error;std::filesystem::create_directories(directory,error);if(error)return 2;
@@ -107,7 +198,7 @@ int IslandWindow::export_previews(const std::filesystem::path& directory) {
   if(GetParent(window_)!=nullptr||GetWindow(window_,GW_OWNER)!=nullptr)return 10;
   auto pump=[&](int milliseconds){
     auto end=std::chrono::steady_clock::now()+std::chrono::milliseconds(milliseconds);
-    while(std::chrono::steady_clock::now()<end){HANDLE frame=animation_.active()?renderer_.frame_ready():nullptr;DWORD ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,10,QS_ALLINPUT,MWMO_INPUTAVAILABLE);if(frame&&ready==WAIT_OBJECT_0)animate(true);MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}}
+    while(std::chrono::steady_clock::now()<end){HANDLE frame=pending_frame();DWORD ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,10,QS_ALLINPUT,MWMO_INPUTAVAILABLE);if(frame&&ready==WAIT_OBJECT_0)animate(true);MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}}
   };
   const unsigned initial_allocations=renderer_.allocations();
   set_expanded(true,true);pump(500);RECT expanded{};GetWindowRect(window_,&expanded);
@@ -199,7 +290,7 @@ int IslandWindow::export_previews(const std::filesystem::path& directory) {
     MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
   }
   SystemSnapshot system=monitor_.snapshot();MediaSnapshot media=media_.snapshot();
-  ViewModel view;view.files=files_;view.clipboard=clipboard_;view.applications=apps_.snapshot();
+  ViewModel view;view.files=view_.files;view.clipboard=clipboard_;view.applications=apps_.snapshot();
   view.audio=audio_.snapshot();
   Reminder reminder;reminder.id=L"fixture:1";reminder.title=L"Proje toplantısı";reminder.start=reminder_now();reminder.end=reminder.start+3600;
   view.reminders={reminder};reminder.id=L"fixture:2";reminder.title=L"Fatura ödeme";reminder.all_day=true;view.reminders.push_back(reminder);
@@ -349,9 +440,21 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
   case WM_EXITMENULOOP:menu_active_=false;schedule_collapse();return 0;
   case WM_HOTKEY:if(wparam==1)toggle_hidden();return 0;
   case WM_ERASEBKGND: return 1;
-  case WM_PAINT: { PAINTSTRUCT ps{}; BeginPaint(window_, &ps); EndPaint(window_, &ps); render(); return 0; }
-  case kTelemetry:smart_events();resize_for_content();update_media_animation();render(); return 0;
-  case kCalendar:reminder_events();resize_for_content();render();return 0;
+  case WM_PAINT: { PAINTSTRUCT ps{}; BeginPaint(window_, &ps); EndPaint(window_, &ps); if(!animation_.active())render(); return 0; }
+  case kTelemetry:
+    {
+      FrameSection data(&FrameTimings::data);
+      switch(wparam){
+        case SystemChanged:system_snapshot_=monitor_.snapshot();break;
+        case MediaChanged:media_snapshot_=media_.snapshot();break;
+        case AudioChanged:view_.audio=audio_.snapshot();audio_favorites_.apply(view_.audio);break;
+        case AppsChanged:view_.applications=apps_.snapshot();break;
+      }
+      if(wparam==SystemChanged||wparam==AudioChanged)smart_events();
+      resize_for_content();update_media_animation();
+    }
+    render();return 0;
+  case kCalendar:view_.google=google_calendar_.snapshot();reminder_events();resize_for_content();render();return 0;
   case WM_TIMER:
     if(wparam==kWindowsNotifications){windows_notification_events();return 0;}
     if(wparam==kReminders){reminder_events();render();return 0;}
@@ -402,9 +505,9 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
       auto target=pressed_target_.value_or(renderer_.hit_targets()[pressed_hit_]);POINT now{};GetCursorPos(&now);
       if(target.action==Action::volume){float x=GET_X_LPARAM(lparam)*96.f/dpi_-shadow_padding;audio_.volume(std::clamp((x-target.rect.left)/(target.rect.right-target.rect.left),0.f,1.f));return 0;}
       if(target.action==Action::session_volume){float x=GET_X_LPARAM(lparam)*96.f/dpi_-shadow_padding;audio_.session_volume(target.key,std::clamp((x-target.rect.left)/(target.rect.right-target.rect.left),0.f,1.f));return 0;}
-      if(target.action==Action::drag_file&&target.index<files_.size()&&
+      if(target.action==Action::drag_file&&target.index<view_.files.size()&&
          (std::abs(now.x-drag_origin_.x)>=GetSystemMetrics(SM_CXDRAG)||std::abs(now.y-drag_origin_.y)>=GetSystemMetrics(SM_CYDRAG))) {
-        const auto path=files_[target.index];pressed_hit_=-1;ReleaseCapture();outgoing_drag_=true;KillTimer(window_,kCollapseDelay);
+        const auto path=view_.files[target.index];pressed_hit_=-1;ReleaseCapture();outgoing_drag_=true;KillTimer(window_,kCollapseDelay);
         drag_file_copy(window_,path);outgoing_drag_=false;schedule_collapse();render();return 0;
       }
     }
@@ -415,9 +518,9 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, window_, 0}; TrackMouseEvent(&t); return 0;
   }
   case WM_MOUSELEAVE:
-    pointer_over_ = false; view_.hovered=-1;render();schedule_collapse(); return 0;
+    pointer_over_ = false; if(view_.hovered!=-1){view_.hovered=-1;render();}schedule_collapse(); return 0;
   case WM_MOUSEWHEEL: {
-    size_t count=view_.page==Page::sound?view_.audio.sessions.size():view_.page==Page::tasks?view_.google.tasks.size():view_.page==Page::files?files_.size():view_.page==Page::clipboard?clipboard_matches(clipboard_,view_.clipboard_query).size():view_.page==Page::applications?apps_.snapshot().size():view_.page==Page::reminders?view_.reminders.size():0;
+    size_t count=view_.page==Page::sound?view_.audio.sessions.size():view_.page==Page::tasks?view_.google.tasks.size():view_.page==Page::files?view_.files.size():view_.page==Page::clipboard?clipboard_matches(clipboard_,view_.clipboard_query).size():view_.page==Page::applications?view_.applications.size():view_.page==Page::reminders?view_.reminders.size():0;
     size_t step=view_.page==Page::applications?4:1;
     if(GET_WHEEL_DELTA_WPARAM(wparam)<0 && view_.scroll+step<count)view_.scroll+=step;
     else if(GET_WHEEL_DELTA_WPARAM(wparam)>0)view_.scroll=view_.scroll>=step?view_.scroll-step:0;
@@ -449,10 +552,10 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
   case WM_RBUTTONUP: { POINT p{}; GetCursorPos(&p); show_menu(p); return 0; }
   case WM_DROPFILES: {
     const auto drop = reinterpret_cast<HDROP>(wparam); const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
-    for (UINT i = 0; i < count && files_.size() < 32; ++i) {
+    for (UINT i = 0; i < count && view_.files.size() < 32; ++i) {
       const UINT length=DragQueryFileW(drop,i,nullptr,0);if(length>32767)continue;
       std::wstring path(length+1,L'\0');DragQueryFileW(drop,i,path.data(),length+1);path.resize(length);
-      if(std::find(files_.begin(),files_.end(),path)==files_.end())files_.push_back(std::move(path));
+      if(std::find(view_.files.begin(),view_.files.end(),path)==view_.files.end())view_.files.push_back(std::move(path));
     }
     DragFinish(drop); view_.page=Page::files;view_.scroll=0;set_expanded(true,true); render(); return 0;
   }
@@ -475,7 +578,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
       if (config_.clipboard_history) AddClipboardFormatListener(window_); else { RemoveClipboardFormatListener(window_); clipboard_.clear();++clipboard_revision_;view_.clipboard_query.clear();search_.close(); }
       config_writer_.enqueue(config_); render(); break;
     case CmdStartup: config_.start_with_windows = !config_.start_with_windows; if (!set_startup(config_.start_with_windows)) config_.start_with_windows = !config_.start_with_windows; config_writer_.enqueue(config_); break;
-    case CmdClearFiles: files_.clear();resize_for_content();render(); break;
+    case CmdClearFiles: view_.files.clear();resize_for_content();render(); break;
     case CmdPlay: media_.play_pause(); break; case CmdPrev: media_.previous(); break; case CmdNext: media_.next(); break;
     case CmdExit: DestroyWindow(window_); break;
     } return 0;
@@ -499,43 +602,86 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
   return DefWindowProcW(window_, message, wparam, lparam);
 }
 
-void IslandWindow::render() {
-  if(animation_.active()&&!drawing_animation_)return;
-  const float collapsed = static_cast<float>(dip_to_px(config_.collapsed_height, dpi_));
-  const float expanded = static_cast<float>(dip_to_px(expanded_height(), dpi_));
-  const float progress = expanded > collapsed ? std::clamp((height_.value() - collapsed) / (expanded - collapsed), 0.0f, 1.0f) : 0.0f;
-  // A taller compact Windows notice must not expose the expanded island pages.
-  view_.expansion=(!expanded_&&view_.notice_kind==8&&!view_.notice.empty())?0.f:progress;view_.theme=theme_for(config_.theme_index,config_.custom_accent);
-  if(config_.follow_system_theme) {
-    DWORD light=0,size=sizeof(light);RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"AppsUseLightTheme",RRF_RT_REG_DWORD,nullptr,&light,&size);
-    view_.theme=theme_for(light?5:0,config_.custom_accent);
+void IslandWindow::update_theme() {
+  int index=config_.theme_index;
+  if(config_.follow_system_theme){
+    DWORD light=0,size=sizeof(light);
+    RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"AppsUseLightTheme",RRF_RT_REG_DWORD,nullptr,&light,&size);
+    index=light?5:0;
   }
-  view_.opacity=config_.opacity_percent/100.f;view_.clipboard_enabled=config_.clipboard_history;view_.files=files_;
-  if(view_clipboard_revision_!=clipboard_revision_){view_.clipboard=clipboard_;view_clipboard_revision_=clipboard_revision_;}
-  view_.audio=audio_.snapshot();view_.reduced_motion=config_.reduced_motion;
-  audio_favorites_.apply(view_.audio);
-  view_.google=google_calendar_.snapshot();view_.island_shape=config_.island_shape;
-  auto entries=reminders_.snapshot();auto now=reminder_now();view_.reminder_date=reminder_day_at_offset(now,view_.reminder_offset);view_.reminders=reminders_for_day(entries,view_.reminder_date,true);view_.pending_today_reminders=reminders_pending_today(entries,now);view_.has_today_reminders=!view_.pending_today_reminders.empty();view_.calendar_status=reminders_.error().empty()?google_calendar_.snapshot().message:reminders_.error();
-  view_.shadow=config_.shadow_percent/100.f;
-  view_.height=static_cast<float>(expanded_height());view_.content_width=static_cast<float>(std::max(500,config_.expanded_width));view_.applications=apps_.snapshot();
-  const auto hr = renderer_.render(monitor_.snapshot(), media_.snapshot(), view_,drawing_animation_);
-  if (hr == D2DERR_RECREATE_TARGET || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
-    RECT rect{}; GetClientRect(window_, &rect); renderer_.discard_device();
-    renderer_.initialize(window_, rect.right, rect.bottom, static_cast<float>(dpi_));
-  }
+  view_.theme=theme_for(index,config_.custom_accent);
 }
 
+void IslandWindow::update_reminder_view() {
+  const auto now=reminder_now();
+  const auto entries=reminders_.snapshot();
+  view_.reminder_date=reminder_day_at_offset(now,view_.reminder_offset);
+  view_.reminders=reminders_for_day(entries,view_.reminder_date,true);
+  view_.pending_today_reminders=reminders_pending_today(entries,now);
+  view_.has_today_reminders=!view_.pending_today_reminders.empty();
+  const auto error=reminders_.error();
+  view_.calendar_status=error.empty()?view_.google.message:error;
+}
+
+HANDLE IslandWindow::pending_frame() const {
+  return animation_.active()||frame_pending_?renderer_.frame_ready():nullptr;
+}
+
+void IslandWindow::render() {
+  renderer_.invalidate_page();
+  view_.opacity=config_.opacity_percent/100.f;
+  view_.clipboard_enabled=config_.clipboard_history;
+  if(view_clipboard_revision_!=clipboard_revision_){
+    view_.clipboard=clipboard_;
+    view_clipboard_revision_=clipboard_revision_;
+  }
+  view_.reduced_motion=config_.reduced_motion;
+  view_.island_shape=config_.island_shape;
+  view_.shadow=config_.shadow_percent/100.f;
+  view_.content_width=static_cast<float>(std::max(500,config_.expanded_width));
+  frame_pending_=true;
+  if(animation_.active())return;
+  auto frame=renderer_.frame_ready();
+  if(!frame||WaitForSingleObjectEx(frame,0,FALSE)==WAIT_OBJECT_0)draw_frame();
+}
+
+void IslandWindow::draw_frame() {
+  const float collapsed=static_cast<float>(dip_to_px(config_.collapsed_height,dpi_));
+  const float expanded=static_cast<float>(dip_to_px(static_cast<int>(view_.height),dpi_));
+  const float progress=expanded>collapsed?std::clamp((height_.value()-collapsed)/(expanded-collapsed),0.0f,1.0f):0.0f;
+  // A taller compact Windows notice must not expose the expanded island pages.
+  view_.expansion=!expanded_&&view_.notice_kind==8&&!view_.notice.empty()?0.f:progress;
+  const auto hr=renderer_.render(system_snapshot_,media_snapshot_,view_,true);
+  frame_pending_=hr==DXGI_ERROR_WAS_STILL_DRAWING;
+  if(hr==D2DERR_RECREATE_TARGET||hr==DXGI_ERROR_DEVICE_REMOVED||hr==DXGI_ERROR_DEVICE_RESET){
+    RECT rect{};GetClientRect(window_,&rect);
+    renderer_.discard_device();
+    frame_pending_=SUCCEEDED(renderer_.initialize(window_,rect.right,rect.bottom,static_cast<float>(dpi_)));
+  }
+  if(frame_pending_&&!renderer_.frame_ready())SetTimer(window_,kAnimate,16,nullptr);
+}
 void IslandWindow::set_expanded(bool expanded, bool pin) {
   pin=pin&&config_.pin_on_click;
   KillTimer(window_, kCollapseDelay);
   expanded_ = expanded;
   const bool toast=!view_.notice.empty()&&view_.notice_kind==8;
   const auto notice_size=compact_notice_size(view_.notice_app,view_.notice_title,view_.notice_body,static_cast<bool>(view_.notice_portrait));
-  planned_height_=expanded?expanded_height():toast?notice_size.height:config_.collapsed_height;
-  planned_width_=expanded?std::max(500,config_.expanded_width):toast?notice_size.width:config_.collapsed_width;
+  view_.height=static_cast<float>(expanded_height());
+  const int target_height_dip=expanded?static_cast<int>(view_.height):toast?notice_size.height:config_.collapsed_height;
+  const int target_width_dip=expanded?std::max(500,config_.expanded_width):toast?notice_size.width:config_.collapsed_width;
+  const bool same_target=planned_height_==target_height_dip&&planned_width_==target_width_dip;
+  planned_height_=target_height_dip;
+  planned_width_=target_width_dip;
   state_ = expanded ? (pin ? State::pinned : State::expanding) : State::collapsing;
   const float target_width = static_cast<float>(dip_to_px(planned_width_,dpi_));
   const float target_height = static_cast<float>(dip_to_px(planned_height_, dpi_));
+  if(!animation_.active()&&width_.value()==target_width&&height_.value()==target_height){
+    state_=expanded?(pin?State::pinned:State::expanded):State::collapsed;
+    update_media_animation();
+    return;
+  }
+  if(animation_.active()&&same_target)return;
   float seconds=config_.animation_duration_ms/1000.f;
   if(config_.animation_style==2)seconds*=.65f;
   animation_.begin(width_.value(),height_.value(),target_width,target_height,seconds,config_.animation_style);
@@ -545,17 +691,16 @@ void IslandWindow::set_expanded(bool expanded, bool pin) {
 }
 
 void IslandWindow::animate(bool frame_ready) {
+  if(frame_timings)frame_timings->animated=animation_.active();
   if(animation_.active()){auto frame=animation_.frame();width_.reset(frame.width);height_.reset(frame.height);}
-  const int width = std::max(1, static_cast<int>(std::round(width_.value())));
-  const int height = std::max(1, static_cast<int>(std::round(height_.value())));
-  const int pad=dip_to_px(shadow_padding,dpi_);
-  SetWindowPos(window_,nullptr,anchor_center_x_-width/2-pad,anchor_top_-pad,width+2*pad,height+2*pad,SWP_NOACTIVATE|SWP_NOZORDER);
-  renderer_.resize(width+2*pad,height+2*pad,static_cast<float>(dpi_));drawing_animation_=true;
-  // Only mark the frame as consumed when it came from the DXGI wait handle.
-  if(!frame_ready&&renderer_.frame_ready())WaitForSingleObjectEx(renderer_.frame_ready(),50,FALSE);
-  render();drawing_animation_=false;
+  update_window_bounds();
+  {FrameSection resize(&FrameTimings::resize);
+   renderer_.resize(island_bounds_.right-island_bounds_.left,island_bounds_.bottom-island_bounds_.top,static_cast<float>(dpi_));}
+  auto frame=renderer_.frame_ready();
+  if(frame_ready||!frame||WaitForSingleObjectEx(frame,0,FALSE)==WAIT_OBJECT_0)draw_frame();
+  else frame_pending_=true;
   if (!animation_.active()) {
-    KillTimer(window_, kAnimate);
+    if(!frame_pending_||frame)KillTimer(window_, kAnimate);
     if (state_ == State::expanding) state_ = State::expanded;
     else if (state_ == State::collapsing) state_ = State::collapsed;
   }
@@ -571,11 +716,21 @@ void IslandWindow::position() {
   const int span=std::max(0,static_cast<int>(info.rcMonitor.right-info.rcMonitor.left)-2*half);
   anchor_center_x_=span?info.rcMonitor.left+half+MulDiv(span,config_.horizontal_percent,100):info.rcMonitor.left+(info.rcMonitor.right-info.rcMonitor.left)/2;
   anchor_top_ = info.rcMonitor.top + (config_.island_shape==1?0:dip_to_px(std::clamp(config_.top_gap, 0, 40), dpi_));
+  update_window_bounds();
+}
+
+void IslandWindow::update_window_bounds() {
   const int width = std::max(1, static_cast<int>(std::round(width_.value())));
   const int height = std::max(1, static_cast<int>(std::round(height_.value())));
   const int left = anchor_center_x_-width/2;
   const int pad=dip_to_px(shadow_padding,dpi_);
-  SetWindowPos(window_,nullptr,left-pad,anchor_top_-pad,width+2*pad,height+2*pad,SWP_NOACTIVATE|SWP_NOZORDER);
+  RECT bounds{left-pad,anchor_top_-pad,left+width+pad,anchor_top_+height+pad};
+  if(EqualRect(&bounds,&island_bounds_))return;
+  const RECT previous=island_bounds_;
+  island_bounds_=bounds;
+  FrameSection window(&FrameTimings::window);
+  if(!SetWindowPos(window_,nullptr,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top,
+                   SWP_NOACTIVATE|SWP_NOZORDER)&&EqualRect(&bounds,&island_bounds_))island_bounds_=previous;
 }
 
 void IslandWindow::schedule_collapse() {
@@ -597,12 +752,14 @@ bool IslandWindow::pointer_inside() const {
 }
 
 int IslandWindow::expanded_height()const {
-  const bool bluetooth=!monitor_.snapshot().bluetooth_audio.empty();
-  const size_t count=view_.page==Page::sound?audio_.snapshot().sessions.size():view_.page==Page::tasks?google_calendar_.snapshot().tasks.size():view_.page==Page::reminders?reminders_for_day(reminders_.snapshot(),reminder_day_at_offset(reminder_now(),view_.reminder_offset),true).size():view_.page==Page::applications?apps_.snapshot().size():files_.size();
-  return page_height(view_.page,count,clipboard_matches(clipboard_,view_.clipboard_query).size(),config_.clipboard_history,bluetooth)+(view_.notice.empty()?0:34);
+  const bool bluetooth=!system_snapshot_.bluetooth_audio.empty();
+  const size_t count=view_.page==Page::sound?view_.audio.sessions.size():view_.page==Page::tasks?view_.google.tasks.size():view_.page==Page::reminders?view_.reminders.size():view_.page==Page::applications?view_.applications.size():view_.files.size();
+  const auto clips=view_.page==Page::clipboard?clipboard_matches(clipboard_,view_.clipboard_query).size():0;
+  return page_height(view_.page,count,clips,config_.clipboard_history,bluetooth)+(view_.notice.empty()?0:34);
 }
 void IslandWindow::resize_for_content(){
-  if(expanded_){if(planned_height_!=expanded_height())set_expanded(true,state_==State::pinned);return;}
+  view_.height=static_cast<float>(expanded_height());
+  if(expanded_){if(planned_height_!=static_cast<int>(view_.height)||planned_width_!=std::max(500,config_.expanded_width))set_expanded(true,state_==State::pinned);return;}
   const bool toast=!view_.notice.empty()&&view_.notice_kind==8;
   const auto size=compact_notice_size(view_.notice_app,view_.notice_title,view_.notice_body,static_cast<bool>(view_.notice_portrait));
   const int h=toast?size.height:config_.collapsed_height;
@@ -610,9 +767,8 @@ void IslandWindow::resize_for_content(){
   if(planned_height_!=h||planned_width_!=w)set_expanded(false);
 }
 void IslandWindow::update_media_animation() {
-  auto snapshot=media_.snapshot();
   const bool visible=!manually_hidden_&&!hidden_for_fullscreen_&&(!expanded_||view_.page==Page::media);
-  wave_target_=snapshot.available&&snapshot.playing?1.f:0.f;
+  wave_target_=media_snapshot_.available&&media_snapshot_.playing?1.f:0.f;
   if(!visible||config_.reduced_motion){KillTimer(window_,kWaves);waves_running_=false;view_.wave_mix=wave_target_;return;}
   if(wave_target_>0||view_.wave_mix>.01f) {
     if(!waves_running_){wave_start_=wave_frame_=std::chrono::steady_clock::now();waves_running_=true;SetTimer(window_,kWaves,33,nullptr);}
@@ -645,12 +801,13 @@ void IslandWindow::show_menu(POINT point) {
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (config_.clipboard_history ? MF_CHECKED : 0), CmdClipboard, L"Pano geçmişi (yalnızca bellek)");
   AppendMenuW(menu, MF_STRING | (config_.start_with_windows ? MF_CHECKED : 0), CmdStartup, L"Windows ile başlat");
-  AppendMenuW(menu, MF_STRING | (files_.empty() ? MF_GRAYED : 0), CmdClearFiles, L"Dosya rafını temizle");
+  AppendMenuW(menu, MF_STRING | (view_.files.empty() ? MF_GRAYED : 0), CmdClearFiles, L"Dosya rafını temizle");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); AppendMenuW(menu, MF_STRING, CmdExit, L"Çıkış");
   SetForegroundWindow(window_); TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, window_, nullptr); DestroyMenu(menu);
 }
 
 int IslandWindow::hit_at(POINT point) const {
+  if(!point_inside_capsule(point))return -1;
   const float x=point.x*96.f/dpi_-shadow_padding,y=point.y*96.f/dpi_-shadow_padding;
   const auto& targets=renderer_.hit_targets();
   for(size_t i=0;i<targets.size();++i){const auto& r=targets[i].rect;if(targets[i].enabled&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom)return static_cast<int>(i);}
@@ -672,6 +829,7 @@ void IslandWindow::activate(const HitTarget& target,float x) {
       const int offset=static_cast<int>(target.index)-1;
       if(view_.reminder_offset==offset)break;
       view_.reminder_offset=offset;view_.scroll=0;view_.hovered=-1;
+      update_reminder_view();
       view_.page_opacity=config_.reduced_motion?1.f:0.f;
       page_transition_=std::chrono::steady_clock::now();
       if(!config_.reduced_motion)SetTimer(window_,kPageFade,16,nullptr);
@@ -681,10 +839,10 @@ void IslandWindow::activate(const HitTarget& target,float x) {
   case Action::play:media_.play_pause();break;
   case Action::next:media_.next();break;
   case Action::seek:{auto snapshot=media_.snapshot();media_.seek(snapshot.duration*std::clamp((x-target.rect.left)/(target.rect.right-target.rect.left),0.f,1.f));break;}
-  case Action::remove_file:if(target.index<files_.size())files_.erase(files_.begin()+target.index);view_.scroll=0;break;
+  case Action::remove_file:if(target.index<view_.files.size())view_.files.erase(view_.files.begin()+target.index);view_.scroll=0;break;
   case Action::reveal_file:
-    if(target.index<files_.size()) {
-      auto* path=new(std::nothrow)std::wstring(files_[target.index]);
+    if(target.index<view_.files.size()) {
+      auto* path=new(std::nothrow)std::wstring(view_.files[target.index]);
       if(path && !TrySubmitThreadpoolCallback([](PTP_CALLBACK_INSTANCE,void* context){
         std::unique_ptr<std::wstring> file(static_cast<std::wstring*>(context));
         HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
@@ -702,7 +860,7 @@ void IslandWindow::activate(const HitTarget& target,float x) {
   case Action::volume:audio_.volume(std::clamp((x-target.rect.left)/(target.rect.right-target.rect.left),0.f,1.f));break;
   case Action::session_volume:audio_.session_volume(target.key,std::clamp((x-target.rect.left)/(target.rect.right-target.rect.left),0.f,1.f));break;
   case Action::session_mute:{auto a=audio_.snapshot();for(auto& s:a.sessions)if(s.id==target.key)audio_.session_mute(s.id,!s.muted);break;}
-  case Action::favorite_audio:if(audio_favorites_.toggle(target.key))view_.scroll=0;else notify(L"Ses favorisi kaydedilemedi",5);break;
+  case Action::favorite_audio:if(audio_favorites_.toggle(target.key)){view_.scroll=0;view_.audio=audio_.snapshot();audio_favorites_.apply(view_.audio);}else notify(L"Ses favorisi kaydedilemedi",5);break;
   case Action::select_task_list:select_task_list();break;
   case Action::refresh_tasks:google_calendar_.refresh();break;
   case Action::add_task:{auto g=google_calendar_.snapshot();auto list=g.task_list_id;set_expanded(true,true);task_entry_.open(instance_,window_,[this,list](std::wstring title){google_calendar_.add_task(list,std::move(title));schedule_collapse();});break;}
@@ -726,6 +884,7 @@ void IslandWindow::activate(const HitTarget& target,float x) {
 }
 
 void IslandWindow::apply_settings() {
+  update_theme();
   if(!verification_)windows_notifications_.enable(config_.windows_notifications);
   if(!config_.windows_notifications){windows_notice_queue_.clear();clear_windows_notice();}
   else if(!config_.windows_notification_content)clear_windows_notice();
@@ -734,7 +893,7 @@ void IslandWindow::apply_settings() {
   if(!config_.pin_on_click&&state_==State::pinned)state_=State::expanded;
   if(!verification_){UnregisterHotKey(window_,1);if(config_.hotkey_key&&!RegisterHotKey(window_,1,config_.hotkey_modifiers|MOD_NOREPEAT,config_.hotkey_key))MessageBoxW(window_,L"Kısayol kullanımda. Başka bir kombinasyon seçin.",L"NativeIsland",MB_OK|MB_ICONWARNING);}
   config_writer_.enqueue(config_);position();
-  if(expanded_)set_expanded(true,state_==State::pinned);
+  resize_for_content();
   if(expanded_)schedule_collapse();
   render();
 }
@@ -782,7 +941,8 @@ void IslandWindow::windows_notification_events(){
 void IslandWindow::open_reminders(){reminder_window_.open(instance_,window_,reminders_,[this]{reminder_events();resize_for_content();render();},reminder_day_at_offset(reminder_now(),view_.page==Page::reminders?view_.reminder_offset:0));}
 void IslandWindow::reminder_events(){
   if(verification_)return;
-  if(reminders_pending_today(reminders_.snapshot(),reminder_now()).empty()){
+  update_reminder_view();
+  if(view_.pending_today_reminders.empty()){
     reminder_notices_.clear();KillTimer(window_,kReminderDelivery);
     if(view_.notice_kind==7&&!view_.notice.empty()){view_.notice.clear();KillTimer(window_,kNotice);reminder_summary_open_=false;resize_for_content();schedule_collapse();}
   }
@@ -796,7 +956,7 @@ void IslandWindow::show_reminder_notice(){
   if(!manually_hidden_&&!hidden_for_fullscreen_){
     clear_windows_notice();
     view_.notice=notice.title;view_.notice_kind=7;view_.notice_age=0;notice_start_=std::chrono::steady_clock::now();notice_deadline_=notice_start_+std::chrono::seconds(8);SetTimer(window_,kNotice,config_.reduced_motion?8000:16,nullptr);
-    if(notice.summary&&!expanded_){view_.page=Page::reminders;view_.reminder_offset=0;view_.scroll=0;reminder_summary_open_=true;set_expanded(true);}
+    if(notice.summary&&!expanded_){view_.page=Page::reminders;view_.reminder_offset=0;update_reminder_view();view_.scroll=0;reminder_summary_open_=true;set_expanded(true);}
     resize_for_content();render();
   }
   if(!reminder_notices_.empty())SetTimer(window_,kReminderDelivery,8000,nullptr);

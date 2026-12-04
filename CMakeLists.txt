@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(NativeIsland VERSION 0.8.11 LANGUAGES CXX RC)
+project(NativeIsland VERSION 0.8.12 LANGUAGES CXX RC)
 
 if(NOT WIN32)
   message(FATAL_ERROR "NativeIsland only supports Windows 10/11")
@@ -42,6 +42,12 @@ target_link_libraries(NativeIsland PRIVATE
   d3d11 dxgi d2d1 dwrite dcomp dwmapi shell32 shlwapi iphlpapi windowsapp windowscodecs comdlg32 comctl32 pdh setupapi oleaut32 winhttp ws2_32 crypt32 bcrypt userenv
 )
 
+add_executable(NativeIslandStartup WIN32 src/app/logon_launcher.cpp)
+target_include_directories(NativeIslandStartup PRIVATE src)
+target_compile_definitions(NativeIslandStartup PRIVATE UNICODE _UNICODE NOMINMAX)
+target_compile_options(NativeIslandStartup PRIVATE /W4 /permissive- /EHsc /utf-8)
+add_dependencies(NativeIsland NativeIslandStartup)
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(NativeIslandTests tests/test_core.cpp src/core/config.cpp src/services/app_launcher.cpp src/services/reminders.cpp src/services/google_calendar.cpp src/services/windows_notifications.cpp src/services/notification_icon_resolver.cpp)
@@ -53,7 +59,7 @@ if(BUILD_TESTING)
   add_test(NAME core COMMAND NativeIslandTests)
 endif()
 
-install(TARGETS NativeIsland RUNTIME DESTINATION .)
+install(TARGETS NativeIsland NativeIslandStartup RUNTIME DESTINATION .)
 install(FILES LICENSE DESTINATION .)
 install(FILES assets/LUCIDE-LICENSE.txt DESTINATION .)
 install(FILES docs/google-calendar-setup.md DESTINATION .)

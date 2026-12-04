@@ -25,9 +25,10 @@ class IslandWindow {
 public:
   explicit IslandWindow(HINSTANCE instance);
   ~IslandWindow();
-  bool create(bool verification=false);
+  bool create(bool verification=false,bool logon=false);
   int run();
   int export_previews(const std::filesystem::path& directory);
+  int profile_hover(const std::filesystem::path& output);
   int run_for(unsigned milliseconds);
 private:
   enum class State { collapsed, expanding, expanded, collapsing, pinned, hidden };
@@ -35,8 +36,13 @@ private:
   void select_task_list();
   LRESULT handle(UINT, WPARAM, LPARAM);
   void render();
+  void draw_frame();
+  HANDLE pending_frame() const;
+  void update_reminder_view();
+  void update_theme();
   void set_expanded(bool expanded, bool pin = false);
   void position();
+  void update_window_bounds();
   void animate(bool frame_ready=false);
   void schedule_collapse();
   bool pointer_inside() const;
@@ -74,13 +80,15 @@ private:
   bool outgoing_drag_{};bool pointer_over_{};bool background_press_{};
   int anchor_center_x_{}; int anchor_top_{};
   POINT drag_origin_{};
-  std::chrono::steady_clock::time_point last_frame_{};
+  RECT island_bounds_{};
   NOTIFYICONDATAW tray_{};
-  std::vector<std::wstring> files_; std::vector<ClipboardEntry> clipboard_;
+  std::vector<ClipboardEntry> clipboard_;
   bool manually_hidden_{},moving_{};
   int drag_center_{};
   bool verification_{};
-  bool drawing_animation_{};
+  bool frame_pending_{};
+  SystemSnapshot system_snapshot_;
+  MediaSnapshot media_snapshot_;
   bool menu_active_{};
   AudioService audio_;
   AudioFavorites audio_favorites_;
