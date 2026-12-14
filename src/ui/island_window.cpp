@@ -22,7 +22,7 @@ namespace {
 constexpr wchar_t kClassName[] = L"NativeIslandOverlay";
 constexpr UINT kTelemetry = WM_APP + 1, kTray = WM_APP + 2, kCalendar=WM_APP+3, kAnimate = 1, kFullscreen = 2, kCollapseDelay = 3, kPageFade = 4, kAutoExit=5,kWaves=6,kNotice=7,kReminders=8,kReminderDelivery=9;
 enum : WPARAM { SystemChanged, MediaChanged, AudioChanged, AppsChanged };
-enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders };
+enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities };
 constexpr UINT kWindowsNotifications=10;
 struct MonitorSelect { int requested{}; int non_primary{1}; HMONITOR result{}; };
 BOOL CALLBACK monitor_at_index(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
@@ -41,7 +41,7 @@ int dip_to_px(int dip, UINT dpi) { return layout::scale_dip(dip, dpi); }
 IslandWindow::IslandWindow(HINSTANCE instance) : instance_(instance), config_(Config::load()) {
   view_.page=static_cast<Page>(config_.remember_page?config_.last_page:0);
 }
-IslandWindow::~IslandWindow() { reminder_window_.close();google_calendar_.stop();search_.close();audio_.stop();settings_.close();apps_.stop();monitor_.stop(); media_.stop(); remove_tray(); }
+IslandWindow::~IslandWindow() { utilities_.close();reminder_window_.close();google_calendar_.stop();search_.close();audio_.stop();settings_.close();apps_.stop();monitor_.stop(); media_.stop(); remove_tray(); }
 
 bool IslandWindow::create(bool verification,bool logon) {
   verification_=verification;
@@ -69,6 +69,7 @@ bool IslandWindow::create(bool verification,bool logon) {
   if(FAILED(RegisterDragDrop(window_,drop_target_))){drop_target_->Release();drop_target_=nullptr;DragAcceptFiles(window_,TRUE);}
   add_tray();
   if(!verification&&config_.hotkey_key&&!RegisterHotKey(window_,1,config_.hotkey_modifiers|MOD_NOREPEAT,config_.hotkey_key))MessageBoxW(window_,L"Gizleme kısayolu başka bir uygulama tarafından kullanılıyor. Ayarlardan farklı bir kısayol seçin.",L"NativeIsland",MB_OK|MB_ICONWARNING);
+  if(!verification)RegisterHotKey(window_,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_SPACE);
   if (config_.clipboard_history&&!verification) AddClipboardFormatListener(window_);
   if(!verification)reminders_.load();
   update_theme();
@@ -98,7 +99,7 @@ int IslandWindow::run() {
     if(frame&&ready==WAIT_OBJECT_0)animate(true);
     while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
       if(message.message==WM_QUIT)return static_cast<int>(message.wParam);
-      if(!settings_.translate(message)&&!reminder_window_.translate(message)&&!task_entry_.translate(message)){TranslateMessage(&message);DispatchMessageW(&message);}
+      if(!settings_.translate(message)&&!reminder_window_.translate(message)&&!task_entry_.translate(message)&&!utilities_.translate(message)){TranslateMessage(&message);DispatchMessageW(&message);}
     }
   }
 }
@@ -438,7 +439,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
   switch (message) {
   case WM_ENTERMENULOOP:menu_active_=true;KillTimer(window_,kCollapseDelay);return 0;
   case WM_EXITMENULOOP:menu_active_=false;schedule_collapse();return 0;
-  case WM_HOTKEY:if(wparam==1)toggle_hidden();return 0;
+  case WM_HOTKEY:if(wparam==1)toggle_hidden();else if(wparam==2)open_utilities();return 0;
   case WM_ERASEBKGND: return 1;
   case WM_PAINT: { PAINTSTRUCT ps{}; BeginPaint(window_, &ps); EndPaint(window_, &ps); if(!animation_.active())render(); return 0; }
   case kTelemetry:
@@ -564,6 +565,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (LOWORD(wparam)) {
     case CmdHide:toggle_hidden();break;
     case CmdReminders:open_reminders();break;
+    case CmdUtilities:open_utilities();break;
     case CmdSettings:settings_.open(instance_,window_,config_,[this]{apply_settings();},&google_calendar_,&windows_notifications_);break;
     case CmdToggle:
       if (state_ == State::pinned) { state_ = State::expanded; set_expanded(false); }
@@ -592,6 +594,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     else if (LOWORD(lparam) == WM_RBUTTONUP) { POINT p{}; GetCursorPos(&p); show_menu(p); }
     return 0;
   case WM_DESTROY:
+    utilities_.close();UnregisterHotKey(window_,2);
     task_entry_.close();
     reminder_window_.close();google_calendar_.stop();
     search_.close();audio_.stop();
@@ -789,12 +792,15 @@ void IslandWindow::add_application() {
   outgoing_drag_=false;schedule_collapse();
 }
 
+void IslandWindow::open_utilities(){utilities_.open(instance_,window_,[this]{notify(L"Zamanlayıcı tamamlandı",7);MessageBeep(MB_OK);});}
+
 void IslandWindow::show_menu(POINT point) {
   HMENU menu = CreatePopupMenu();
   AppendMenuW(menu, MF_STRING, CmdToggle, expanded_ ? L"Küçült" : L"Genişlet");
   AppendMenuW(menu,MF_STRING,CmdHide,manually_hidden_?L"Adayı göster":L"Adayı tamamen gizle");
   AppendMenuW(menu,MF_STRING,CmdSettings,L"Ayarlar / Konum / Kısayol");
   AppendMenuW(menu,MF_STRING,CmdReminders,L"Hatırlatıcı ekle…");
+  AppendMenuW(menu,MF_STRING,CmdUtilities,L"Hızlı araçlar (Ctrl+Alt+Space)");
   AppendMenuW(menu, MF_STRING | (config_.hover_expand ? MF_CHECKED : 0), CmdHover, L"Fareyle genişlet");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, CmdPrev, L"Önceki parça"); AppendMenuW(menu, MF_STRING, CmdPlay, L"Oynat / Duraklat"); AppendMenuW(menu, MF_STRING, CmdNext, L"Sonraki parça");
@@ -820,7 +826,7 @@ void IslandWindow::activate(const HitTarget& target,float x) {
   case Action::tab:
     view_.page=static_cast<Page>(target.index);view_.scroll=0;view_.hovered=-1;
     config_.last_page=static_cast<int>(view_.page);config_writer_.enqueue(config_);resize_for_content();update_media_animation();
-    view_.page_opacity=0;page_transition_=std::chrono::steady_clock::now();SetTimer(window_,kPageFade,16,nullptr);break;
+    KillTimer(window_,kPageFade);view_.page_opacity=config_.reduced_motion?1.f:0.f;page_transition_=std::chrono::steady_clock::now();if(!config_.reduced_motion)SetTimer(window_,kPageFade,16,nullptr);break;
   case Action::settings:settings_.open(instance_,window_,config_,[this]{apply_settings();},&google_calendar_,&windows_notifications_);break;
   case Action::manage_reminders:open_reminders();break;
   case Action::complete_reminder:if(target.index<view_.reminders.size()){if(reminders_.complete(view_.reminders[target.index].id)){if(view_.notice_kind==7){view_.notice.clear();KillTimer(window_,kNotice);reminder_summary_open_=false;}reminder_events();}resize_for_content();render();}break;

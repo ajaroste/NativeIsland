@@ -9,6 +9,7 @@
 #include "ui/settings_window.hpp"
 #include "files/drop_target.hpp"
 #include "ui/search_window.hpp"
+#include "ui/utility_window.hpp"
 #include "ui/reminder_window.hpp"
 #include "ui/task_entry_window.hpp"
 #include "services/audio_favorites.hpp"
@@ -100,6 +101,8 @@ private:
   std::chrono::steady_clock::time_point notice_start_{};
   std::chrono::steady_clock::time_point notice_deadline_{};
   SearchWindow search_;
+  UtilityWindow utilities_;
+  void open_utilities();
   ReminderStore reminders_;
   GoogleCalendarService google_calendar_;
   ReminderWindow reminder_window_;

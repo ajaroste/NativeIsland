@@ -6,6 +6,7 @@
 #include "ui/compact_layout.hpp"
 #include "files/drag_source.hpp"
 #include "services/app_launcher.hpp"
+#include "services/utility_math.hpp"
 #include "services/clipboard_history.hpp"
 #include "ui/notification_motion.hpp"
 #include <filesystem>
@@ -32,6 +33,7 @@ int main(int argc,char** argv) {
   if(int result=reminder_tests())return result;
   if(int result=windows_notification_tests())return result;
   if(int result=tasks_tests())return result;
+  {using ni::UtilityMath;auto a=UtilityMath::calculate(L"2*(3+4)-1,5");auto b=UtilityMath::calculate(L"-(2+3)/2");if(!a||std::abs(*a-12.5)>1e-9||!b||std::abs(*b+2.5)>1e-9)return 90;for(auto invalid:{L"1/0",L"1+",L"(2",L"1 2",L"calc.exe",L".",L"2..3"})if(UtilityMath::calculate(invalid))return 91;if(UtilityMath::calculate(std::wstring(129,L'1')))return 92;}
   if(ni::notification_shake(1,.1f,true)!=0||ni::notification_shake(1,.4f,false)!=0||std::abs(ni::notification_shake(1,.05f,false))>3)return 31;
   for(int style=0;style<4;++style){if(ni::AnimationManager::ease(0,style)!=0||ni::AnimationManager::ease(1,style)!=1)return 23;float previous=0;for(int i=0;i<=1000;++i){float value=ni::AnimationManager::ease(i/1000.f,style);if(!std::isfinite(value)||value<0||value>1.05f)return 24;if(style==0||style==2){if(value<previous||value>1)return 25;}previous=value;}}
   auto anim_config=ni::Config::parse("{\"animationStyle\":8,\"animationDuration\":900}");if(anim_config.animation_style!=3||anim_config.animation_duration_ms!=600)return 26;
