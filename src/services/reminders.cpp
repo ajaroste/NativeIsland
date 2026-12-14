@@ -65,11 +65,30 @@ bool ReminderStore::load(){std::scoped_lock lock(mutex_);entries_.clear();delive
   auto bak=path_;bak+=L".bak";try{decode(bak);recovered_=true;error_=L"Hatırlatıcılar yedekten kurtarıldı.";return true;}catch(...){writable_=false;error_=L"Hatırlatıcı dosyası okunamadı; veri kaybını önlemek için üzerine yazılmıyor.";return false;}
 }
 bool ReminderStore::save_locked(){if(!writable_)return false;JsonObject root;root.Insert(L"version",JsonValue::CreateNumberValue(1));root.Insert(L"summaryDay",str(summary_day_));JsonArray entries,delivered;for(auto& r:entries_){JsonObject obj;obj.Insert(L"id",str(r.id));obj.Insert(L"title",str(r.title));obj.Insert(L"calendar",str(r.calendar));obj.Insert(L"start",JsonValue::CreateNumberValue(static_cast<double>(r.start)));obj.Insert(L"end",JsonValue::CreateNumberValue(static_cast<double>(r.end)));obj.Insert(L"allDay",JsonValue::CreateBooleanValue(r.all_day));obj.Insert(L"done",JsonValue::CreateBooleanValue(r.done));obj.Insert(L"google",JsonValue::CreateBooleanValue(r.google));entries.Append(obj);}for(auto& id:delivered_)delivered.Append(str(id));root.Insert(L"entries",entries);root.Insert(L"delivered",delivered);
-  if(!atomic_user_file(path_,winrt::to_string(root.Stringify()),!recovered_)){error_=L"Hatırlatıcı kaydedilemedi; önceki veriler korundu.";return false;}recovered_=false;error_.clear();return true;
+  auto serialized=winrt::to_string(root.Stringify());
+  if(serialized.size()>8*1024*1024||!atomic_user_file(path_,serialized,!recovered_)){error_=L"Hatırlatıcı kaydedilemedi; önceki veriler korundu.";return false;}recovered_=false;error_.clear();return true;
 }
 bool ReminderStore::add(Reminder value){std::scoped_lock lock(mutex_);if(!writable_||value.title.empty()||value.title.size()>2048||value.start<=0||value.end<=value.start||value.end>253402300799LL||entries_.size()>=10000)return false;
   if(value.id.empty()){GUID id{};if(FAILED(CoCreateGuid(&id)))return false;wchar_t text[40]{};StringFromGUID2(id,text,40);value.id=L"local:"+std::wstring(text);}if(std::any_of(entries_.begin(),entries_.end(),[&](auto& r){return r.id==value.id;}))return false;
   entries_.push_back(std::move(value));if(save_locked())return true;entries_.pop_back();return false;
+}
+bool ReminderStore::import_calendar(const std::vector<Reminder>& batch){
+  std::scoped_lock lock(mutex_);
+  if(!writable_||batch.empty()||batch.size()>500)return false;
+  auto merged=entries_;
+  std::set<std::wstring> ids;
+  for(auto& entry:merged)ids.insert(entry.id);
+  for(auto& event:batch){
+    if(!event.id.starts_with(L"ics:")||event.google||event.title.empty()||event.start<=0||
+       event.end<=event.start||event.end>253402300799LL)return false;
+    if(ids.insert(event.id).second)merged.push_back(event);
+  }
+  if(merged.size()>10000)return false;
+  if(merged.size()==entries_.size())return true;
+  entries_.swap(merged);
+  try{if(save_locked())return true;}catch(...){}
+  entries_.swap(merged);
+  return false;
 }
 bool ReminderStore::remove(const std::wstring& id){std::scoped_lock lock(mutex_);auto old=entries_;auto it=std::find_if(entries_.begin(),entries_.end(),[&](auto& r){return r.id==id&&!r.google;});if(it==entries_.end())return false;entries_.erase(it);if(save_locked())return true;entries_=std::move(old);return false;}
 bool ReminderStore::complete(const std::wstring& id){std::scoped_lock lock(mutex_);auto it=std::find_if(entries_.begin(),entries_.end(),[&](auto& r){return r.id==id;});if(it==entries_.end())return false;it->done=!it->done;if(save_locked())return true;it->done=!it->done;return false;}

@@ -33,6 +33,7 @@ public:
   explicit ReminderStore(std::filesystem::path path={});
   bool load();
   bool add(Reminder value);
+  bool import_calendar(const std::vector<Reminder>& batch);
   bool remove(const std::wstring& id);
   bool complete(const std::wstring& id);
   bool replace_google(std::vector<Reminder> events);

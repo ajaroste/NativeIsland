@@ -1,3 +1,4 @@
+#include "services/local_calendar.hpp"
 #include "files/image_export.hpp"
 #include "services/weather.hpp"
 #include "files/preview.hpp"
@@ -70,6 +71,19 @@ int main(int argc,char** argv) {
     invalid.dib.resize(48);
     memcpy(invalid.dib.data(),&header,40);
     if(ni::decode_clip_image(invalid))return 96;
+  }
+  {
+    auto tr=ni::relative_reminder(L"10 dakika sonra çay",100);
+    auto en=ni::relative_reminder(L"tea in 10 min",100);
+    if(!tr||!en||tr->start!=700||tr->title!=L"çay"||en->start!=700||
+       ni::relative_reminder(L"tea in 0 min",100))return 103;
+    auto batch=ni::parse_ics("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:fixture\r\n"
+      "DTSTART:20270101T100000Z\r\nDTEND:20270101T110000Z\r\nSUMMARY:İs\r\n tanbul\r\nEND:VEVENT\r\n"
+      "BEGIN:VEVENT\nUID:repeat\nRRULE:FREQ=DAILY\nEND:VEVENT\nEND:VCALENDAR\n");
+    if(batch.events.size()!=1||batch.events.front().title!=L"İstanbul"||batch.skipped!=1)return 104;
+    ni::ReminderStore calendar(std::filesystem::path(NI_SOURCE_DIR)/L"out"/L"calendar-test.json");
+    if(!calendar.import_calendar(batch.events)||!calendar.import_calendar(batch.events)||
+       !calendar.load()||calendar.snapshot().size()!=1)return 105;
   }
   if(int result=reminder_tests())return result;
   if(int result=windows_notification_tests())return result;
