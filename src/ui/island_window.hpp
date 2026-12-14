@@ -1,4 +1,5 @@
 #pragma once
+#include "files/screenshot.hpp"
 #include "core/module.hpp"
 #include "animation/spring.hpp"
 #include "animation/animation_manager.hpp"
@@ -106,6 +107,7 @@ private:
   SearchWindow search_;
   UtilityWindow utilities_;
   FilePreview preview_;
+  Screenshot screenshot_;
   std::vector<std::wstring> blocked_sources_;
   void load_clipboard_exclusions();
   void bind_utilities();

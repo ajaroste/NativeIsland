@@ -1,3 +1,4 @@
+#include "files/image_export.hpp"
 #include "services/weather.hpp"
 #include "files/preview.hpp"
 #include "animation/spring.hpp"
@@ -52,6 +53,12 @@ int main(int argc,char** argv) {
     std::ofstream(file,std::ios::binary)<<std::string(262145,'A');
     ni::FilePreview::read(file,entry,title);
     if(!entry.text.empty())return 94;
+    file=dir/(std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64())+L".png");
+    std::vector<unsigned char> pixel{255,0,0,255};
+    if(!ni::export_png(file,1,1,pixel)||ni::export_png(file,1,1,pixel))return 101;
+    ni::FilePreview::read(file,entry,title);
+    if(entry.pixels!=pixel)return 102;
+    entry={};
     file=dir/L"bad.png";
     std::ofstream(file,std::ios::binary)<<"invalid";
     ni::FilePreview::read(file,entry,title);

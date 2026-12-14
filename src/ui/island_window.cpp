@@ -22,7 +22,7 @@ namespace {
 constexpr wchar_t kClassName[] = L"NativeIslandOverlay";
 constexpr UINT kTelemetry = WM_APP + 1, kTray = WM_APP + 2, kCalendar=WM_APP+3, kAnimate = 1, kFullscreen = 2, kCollapseDelay = 3, kPageFade = 4, kAutoExit=5,kWaves=6,kNotice=7,kReminders=8,kReminderDelivery=9;
 enum : WPARAM { SystemChanged, MediaChanged, AudioChanged, AppsChanged };
-enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities };
+enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities,CmdDesktop,CmdActive,CmdRegion };
 constexpr UINT kWindowsNotifications=10;
 struct MonitorSelect { int requested{}; int non_primary{1}; HMONITOR result{}; };
 BOOL CALLBACK monitor_at_index(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
@@ -514,7 +514,13 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     }
     render();return 0;
   case kCalendar:view_.google=google_calendar_.snapshot();reminder_events();resize_for_content();render();return 0;
+  case Screenshot::ready:screenshot_.finish(window_);return 0;
   case WM_TIMER:
+    if(wparam==11||wparam==12){
+      KillTimer(window_,wparam);
+      screenshot_.take(window_,wparam==12);
+      return 0;
+    }
     if(wparam==kWindowsNotifications){windows_notification_events();return 0;}
     if(wparam==kReminders){reminder_events();render();return 0;}
     if(wparam==kReminderDelivery){KillTimer(window_,kReminderDelivery);show_reminder_notice();return 0;}
@@ -633,6 +639,14 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (LOWORD(wparam)) {
     case CmdHide:toggle_hidden();break;
     case CmdReminders:open_reminders();break;
+    case CmdDesktop:case CmdActive:
+      KillTimer(window_,11);KillTimer(window_,12);
+      if(!SetTimer(window_,LOWORD(wparam)==CmdActive?12:11,3000,nullptr))MessageBeep(MB_ICONWARNING);
+      break;
+    case CmdRegion:
+      if(reinterpret_cast<INT_PTR>(ShellExecuteW(window_,L"open",L"ms-screenclip:",nullptr,nullptr,SW_SHOWNORMAL))<=32)
+        MessageBoxW(window_,L"Windows ekran alıntısı aracı kullanılamıyor.",L"NativeIsland",MB_ICONWARNING);
+      break;
     case CmdUtilities:open_utilities();break;
     case CmdSettings:settings_.open(instance_,window_,config_,[this]{apply_settings();},&google_calendar_,&windows_notifications_);break;
     case CmdToggle:
@@ -881,6 +895,12 @@ void IslandWindow::show_menu(POINT point) {
   AppendMenuW(menu,MF_STRING,CmdReminders,L"Hatırlatıcı ekle…");
   constexpr const wchar_t* shortcuts[]{L"Hızlı araçlar",L"Hızlı araçlar (Ctrl+Alt+Space)",L"Hızlı araçlar (Alt+Space)",L"Hızlı araçlar (Ctrl+Shift+Space)"};
   AppendMenuW(menu,MF_STRING,CmdUtilities,(utility_hotkey_||!config_.utility_shortcut)?shortcuts[config_.utility_shortcut]:L"Hızlı araçlar (kısayol kullanılamıyor)");
+  if(auto shots=CreatePopupMenu()){
+    AppendMenuW(shots,MF_STRING,CmdDesktop,L"Tüm ekranları panoya kopyala (3 sn)");
+    AppendMenuW(shots,MF_STRING,CmdActive,L"Aktif pencerenin görünür alanını panoya kopyala (3 sn)");
+    AppendMenuW(shots,MF_STRING,CmdRegion,L"Alan seç · Windows Ekran Alıntısı Aracı");
+    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(shots),L"Ekran görüntüsü");
+  }
   AppendMenuW(menu, MF_STRING | (config_.hover_expand ? MF_CHECKED : 0), CmdHover, L"Fareyle genişlet");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, CmdPrev, L"Önceki parça"); AppendMenuW(menu, MF_STRING, CmdPlay, L"Oynat / Duraklat"); AppendMenuW(menu, MF_STRING, CmdNext, L"Sonraki parça");
