@@ -1,3 +1,4 @@
+#include "services/screen_time.hpp"
 #include "core/module.hpp"
 #include "media/art_color.hpp"
 #include "animation/spring.hpp"
@@ -6,6 +7,12 @@
 #include "ui/theme.hpp"
 
 int main(){
+  ni::ScreenTime usage;
+  usage.record(1,L"expired");usage.record(2,L"app");usage.record(8,L"app");
+  auto times=usage.rows(8);
+  if(times.size()!=1||times.front().today!=1||times.front().week!=2)return 11;
+  usage.clear();
+  if(!usage.rows(8).empty())return 12;
   ni::Module module;
   int resources=0;
   module.Initialize([&]{++resources;return true;},[&]{--resources;});

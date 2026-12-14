@@ -1,4 +1,5 @@
 #pragma once
+#include "services/screen_time.hpp"
 #include "files/screenshot.hpp"
 #include "core/module.hpp"
 #include "animation/spring.hpp"
@@ -51,6 +52,10 @@ private:
   void schedule_collapse();
   bool pointer_inside() const;
   bool point_inside_capsule(POINT client) const;
+  ScreenTime usage_;
+  bool track_usage_{};
+  void sample_usage();
+  void usage_report();
   void show_resources();
   void show_menu(POINT point);
   void update_clipboard();

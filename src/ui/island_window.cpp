@@ -25,7 +25,7 @@ namespace {
 constexpr wchar_t kClassName[] = L"NativeIslandOverlay";
 constexpr UINT kTelemetry = WM_APP + 1, kTray = WM_APP + 2, kCalendar=WM_APP+3, kAnimate = 1, kFullscreen = 2, kCollapseDelay = 3, kPageFade = 4, kAutoExit=5,kWaves=6,kNotice=7,kReminders=8,kReminderDelivery=9;
 enum : WPARAM { SystemChanged, MediaChanged, AudioChanged, AppsChanged };
-enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities,CmdDesktop,CmdActive,CmdRegion,CmdWifi,CmdBluetooth,CmdPlayer,CmdResources };
+enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities,CmdDesktop,CmdActive,CmdRegion,CmdWifi,CmdBluetooth,CmdPlayer,CmdResources,CmdUsage,CmdReport };
 constexpr UINT kWindowsNotifications=10;
 struct MonitorSelect { int requested{}; int non_primary{1}; HMONITOR result{}; };
 BOOL CALLBACK monitor_at_index(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
@@ -545,7 +545,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
       render();return 0;
     }
     if (wparam == kAnimate) animate();
-    else if (wparam == kFullscreen){check_fullscreen();smart_events();if(expire_clipboard(view_.clipboard,GetTickCount64(),config_.clipboard_ttl_minutes,config_.expire_pinned_clips)){view_.scroll=0;resize_for_content();render();}}
+    else if (wparam == kFullscreen){sample_usage();check_fullscreen();smart_events();if(expire_clipboard(view_.clipboard,GetTickCount64(),config_.clipboard_ttl_minutes,config_.expire_pinned_clips)){view_.scroll=0;resize_for_content();render();}}
     else if (wparam == kPageFade) {
       view_.page_opacity=std::clamp(std::chrono::duration<float>(std::chrono::steady_clock::now()-page_transition_).count()/.2f,0.f,1.f);
       render();if(view_.page_opacity>=1)KillTimer(window_,kPageFade);
@@ -650,6 +650,12 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (LOWORD(wparam)) {
     case CmdHide:toggle_hidden();break;
     case CmdReminders:open_reminders();break;
+    case CmdUsage:
+      if(track_usage_){track_usage_=false;usage_.clear();}
+      else if(!verification_&&MessageBoxW(window_,L"Ön plandaki uygulama adları ve etkin süreleri yalnız bu oturumda bellekte tutulsun mu? Kapatınca tüm sayaçlar silinir.",L"Uygulama kullanımı",MB_YESNO|MB_DEFBUTTON2)==IDYES)
+        track_usage_=true;
+      break;
+    case CmdReport:if(track_usage_)usage_report();break;
     case CmdResources:show_resources();break;
     case CmdPlayer:media_.cycle_player();break;
     case CmdWifi:case CmdBluetooth:change_radio(window_,LOWORD(wparam)==CmdWifi);break;
@@ -903,6 +909,40 @@ void IslandWindow::bind_utilities(){
 }
 void IslandWindow::open_utilities(){utilities_.open(instance_,window_,[this]{notify(L"Zamanlayıcı tamamlandı",5);MessageBeep(MB_OK);});}
 
+namespace {
+int64_t local_day(){
+  SYSTEMTIME local{};
+  GetLocalTime(&local);
+  FILETIME raw{};
+  SystemTimeToFileTime(&local,&raw);
+  ULARGE_INTEGER time{};
+  time.HighPart=raw.dwHighDateTime;time.LowPart=raw.dwLowDateTime;
+  return time.QuadPart/864000000000ULL;
+}
+}
+void IslandWindow::sample_usage(){
+  if(!track_usage_||verification_)return;
+  LASTINPUTINFO idle{sizeof(idle)};
+  if(!GetLastInputInfo(&idle)||GetTickCount()-idle.dwTime>60000)return;
+  HWND foreground=GetForegroundWindow();
+  if(!foreground)return;
+  DWORD pid{};
+  if(!GetWindowThreadProcessId(foreground,&pid)||!pid||pid==GetCurrentProcessId())return;
+  ScopedProcess process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid)};
+  wchar_t path[4096]{};
+  DWORD n=4096;
+  if(!process.handle||!QueryFullProcessImageNameW(process.handle,0,path,&n))return;
+  auto filename=wcsrchr(path,L'\\');
+  if(filename&&_wcsicmp(filename+1,L"LockApp.exe"))usage_.record(local_day(),filename+1);
+}
+void IslandWindow::usage_report(){
+  ClipboardEntry report;
+  report.text=L"Ön plan · Bu oturumda yaklaşık etkin süre\nBugün / Son 7 gün\n\n";
+  for(auto& row:usage_.rows(local_day()))
+    report.text+=std::format(L"{}   {} sn / {} sn\n",row.app,row.today,row.week);
+  show_clipboard_preview(instance_,window_,report,L"Uygulama kullanımı");
+}
+
 void IslandWindow::show_resources(){
   auto rows=resource_snapshot();
   if(rows.empty()){MessageBoxW(window_,L"Uygun uygulama bulunamadı.",L"NativeIsland",MB_ICONINFORMATION);return;}
@@ -934,6 +974,8 @@ void IslandWindow::show_menu(POINT point) {
   constexpr const wchar_t* shortcuts[]{L"Hızlı araçlar",L"Hızlı araçlar (Ctrl+Alt+Space)",L"Hızlı araçlar (Alt+Space)",L"Hızlı araçlar (Ctrl+Shift+Space)"};
   AppendMenuW(menu,MF_STRING,CmdUtilities,(utility_hotkey_||!config_.utility_shortcut)?shortcuts[config_.utility_shortcut]:L"Hızlı araçlar (kısayol kullanılamıyor)");
   if(auto controls=CreatePopupMenu()){
+    AppendMenuW(controls,MF_STRING,CmdUsage,track_usage_?L"Süre takibini kapat ve sil":L"Oturum için süre takibini aç…");
+    if(track_usage_)AppendMenuW(controls,MF_STRING,CmdReport,L"Bugün ve son 7 gün…");
     AppendMenuW(controls,MF_STRING,CmdResources,L"Bellek kullanımı · Uygulamalar…");
     AppendMenuW(controls,MF_STRING,CmdWifi,L"Wi-Fi aç / kapat…");
     AppendMenuW(controls,MF_STRING,CmdBluetooth,L"Bluetooth aç / kapat…");
