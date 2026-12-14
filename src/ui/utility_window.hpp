@@ -1,4 +1,5 @@
 #pragma once
+#include "services/focus_cycle.hpp"
 #include "ui/strings.hpp"
 #include "services/weather.hpp"
 #include "files/preview.hpp"
@@ -58,7 +59,7 @@ public:
     return IsDialogMessageW(hwnd_,&msg)!=FALSE;
   }
 private:
-  enum : int { Favorite=100,Search=101,Results,Launch,Refresh,Note,Save,Formula,Calculate,Minutes,Start,Stop,Wifi,Bluetooth,Display,Sound,Calculator,SearchLabel,NoteLabel,MathLabel,TimerLabel,Status,Slot,Watch,ResetWatch,WatchTime,City,Weather };
+  enum : int { Favorite=100,Search=101,Results,Launch,Refresh,Note,Save,Formula,Calculate,Minutes,Start,Stop,Wifi,Bluetooth,Display,Sound,Calculator,SearchLabel,NoteLabel,MathLabel,TimerLabel,Status,Slot,Watch,ResetWatch,WatchTime,City,Weather,Focus };
   static constexpr UINT indexed=WM_APP+30;
   FilePreview preview_;
   using Entry=LauncherEntry;
@@ -88,6 +89,7 @@ private:
     formula_=control(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,Formula,WS_EX_CLIENTEDGE);
     SendMessageW(formula_,EM_SETLIMITTEXT,128,0);control(L"BUTTON",strings::msg_calculate(),WS_TABSTOP,Calculate);
     control(L"STATIC",strings::msg_timer_minutes(),0,TimerLabel);
+    control(L"BUTTON",L"Pomodoro · 25/5",WS_TABSTOP,Focus);
     minutes_=control(L"EDIT",L"25",WS_TABSTOP|ES_NUMBER,Minutes,WS_EX_CLIENTEDGE);
     SendMessageW(minutes_,EM_SETLIMITTEXT,3,0);
     control(L"BUTTON",strings::msg_start(),WS_TABSTOP,Start);control(L"BUTTON",strings::msg_stop(),WS_TABSTOP,Stop);
@@ -111,7 +113,7 @@ private:
     place(NoteLabel,16,220,410,20);place(Slot,16,348,140,120);place(Note,16,242,560,100);place(Save,440,348,136,27);
     place(City,168,348,135,160);place(Weather,310,348,120,27);
     place(MathLabel,16,383,560,20);place(Formula,16,405,440,27);place(Calculate,464,405,112,27);
-    place(TimerLabel,16,441,250,22);place(Minutes,16,465,72,27);place(Start,96,465,96,27);place(Stop,200,465,96,27);
+    place(Focus,166,437,130,25);place(TimerLabel,16,441,145,22);place(Minutes,16,465,72,27);place(Start,96,465,96,27);place(Stop,200,465,96,27);
     place(Watch,305,465,105,27);place(ResetWatch,415,465,75,27);place(WatchTime,496,470,90,22);
     place(Wifi,16,504,75,27);place(Bluetooth,99,504,88,27);place(Display,195,504,75,27);place(Sound,278,504,75,27);place(Calculator,361,504,215,27);
     place(Status,16,539,560,42);
@@ -387,18 +389,37 @@ private:
     auto value=UtilityMath::calculate(get_text(formula_));if(!value){status(strings::msg_invalid_calculation_or_division_by_zero());return;}
     std::wostringstream out;out<<std::setprecision(12)<<*value;status(strings::msg_result()+out.str());
   }
-  void start_timer(){
+  FocusCycle cycle_;
+  void start_timer(bool focus=false){
     BOOL valid=FALSE;UINT minutes=GetDlgItemInt(hwnd_,Minutes,&valid,FALSE);
-    if(!valid||minutes<1||minutes>180){status(strings::msg_enter_1_180_minutes());return;}
-    deadline_=std::chrono::steady_clock::now()+std::chrono::minutes(minutes);
+    if(!focus&&(!valid||minutes<1||minutes>180)){status(strings::msg_enter_1_180_minutes());return;}
+    if(focus)cycle_.start();else cycle_.stop();
+    deadline_=Clock::now()+(focus?cycle_.duration():std::chrono::minutes(minutes));
     if(!SetTimer(hwnd_,1,1000,nullptr)){running_=false;status(strings::msg_timer_could_not_start());return;}
     running_=true;tick();
   }
   void tick(){
     if(!running_)return;
     auto left=std::chrono::ceil<std::chrono::seconds>(deadline_-std::chrono::steady_clock::now()).count();
-    if(left<=0){running_=false;KillTimer(hwnd_,1);status(strings::msg_time_is_up());if(timer_done_)timer_done_();return;}
-    status(strings::msg_remaining()+std::to_wstring(left/60)+strings::msg_min()+std::to_wstring(left%60)+strings::msg_sec());
+    if(left<=0){
+      while(cycle_.next()){
+        deadline_+=cycle_.duration();
+        left=std::chrono::ceil<std::chrono::seconds>(deadline_-Clock::now()).count();
+        if(left>0)break;
+      }
+      if(!cycle_.active()){
+        running_=false;KillTimer(hwnd_,1);status(strings::msg_time_is_up());
+        if(timer_done_)timer_done_();
+        return;
+      }
+      MessageBeep(MB_OK);
+    }
+    std::wstring label;
+    if(cycle_.active()){
+      label=cycle_.rest()?(turkish()?L"Mola ":L"Break "):(turkish()?L"Odak ":L"Focus ");
+      label+=std::to_wstring(cycle_.round())+L"/4 · ";
+    }
+    status(label+strings::msg_remaining()+std::to_wstring(left/60)+strings::msg_min()+std::to_wstring(left%60)+strings::msg_sec());
   }
   void settings(const wchar_t* uri){if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd_,L"open",uri,nullptr,nullptr,SW_SHOWNORMAL))<=32)status(strings::msg_could_not_open_windows_settings());}
   static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
@@ -437,7 +458,8 @@ private:
         self->dirty_=true;SetTimer(hwnd,2,900,nullptr);
       }break;
       case Save:self->save_note();break;case Calculate:self->calculate();break;
-      case Start:self->start_timer();break;case Stop:self->running_=false;KillTimer(hwnd,1);self->status(strings::msg_timer_stopped());break;
+      case Focus:self->start_timer(true);break;
+      case Start:self->start_timer();break;case Stop:self->cycle_.stop();self->running_=false;KillTimer(hwnd,1);self->status(strings::msg_timer_stopped());break;
       case Wifi:self->settings(L"ms-settings:network-wifi");break;case Bluetooth:self->settings(L"ms-settings:bluetooth");break;
       case Display:self->settings(L"ms-settings:display");break;case Sound:self->settings(L"ms-settings:sound");break;
       case Calculator:self->settings(L"calculator:");break;

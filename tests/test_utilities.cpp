@@ -1,3 +1,4 @@
+#include "services/focus_cycle.hpp"
 #include "services/screen_time.hpp"
 #include "core/module.hpp"
 #include "media/art_color.hpp"
@@ -7,6 +8,13 @@
 #include "ui/theme.hpp"
 
 int main(){
+  ni::FocusCycle cycle;
+  cycle.start();
+  for(int i=0;i<8;++i){
+    if(cycle.rest()!=bool(i%2)||cycle.duration().count()!=(i==7?15:i%2?5:25))return 13;
+    cycle.next();
+  }
+  if(cycle.active()||cycle.next())return 14;
   ni::ScreenTime usage;
   usage.record(1,L"expired");usage.record(2,L"app");usage.record(8,L"app");
   auto times=usage.rows(8);
