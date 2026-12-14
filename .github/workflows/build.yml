@@ -10,17 +10,33 @@ jobs:
       - run: cmake --preset vs2022-x64
       - run: cmake --build --preset release
       - run: ctest --preset release
+      - name: Measure verification mode and animated hover
+        timeout-minutes: 4
+        shell: pwsh
+        run: ./tests/measure-ci.ps1 -Exe out/build/vs2022-x64/Release/NativeIsland.exe
       - name: Exercise reduced-motion hover, pages and themes
         timeout-minutes: 25
         shell: pwsh
         run: |
           $exe = Resolve-Path out/build/vs2022-x64/Release/NativeIsland.exe
-          $process = Start-Process -FilePath $exe.Path -ArgumentList '--stress-ui' -Wait -PassThru
+          $process = Start-Process -FilePath $exe.Path -ArgumentList '--stress-ui' -PassThru
+          $memory = while (!$process.WaitForExit(5000)) {
+            $process.Refresh()
+            $process.WorkingSet64
+          }
+          $stats = $memory | Measure-Object -Average -Maximum
+          "CI_ACTIVE mean_ws_MiB=$($stats.Average/1MB) max_ws_MiB=$($stats.Maximum/1MB)"
           if ($process.ExitCode -ne 0) { throw "UI stress failed with exit code $($process.ExitCode)" }
           $samples = Import-Csv stress-ui.csv
           if ($samples.Count -ne 100 -or $samples[-1].cycles -ne 10000) { throw "Incomplete run" }
+          foreach ($column in 'handles','gdi','user') {
+            $stats = $samples | ForEach-Object { [int]$_.$column } | Measure-Object -Minimum -Maximum
+            "CI_STRESS $column first=$($samples[0].$column) last=$($samples[-1].$column) min=$($stats.Minimum) max=$($stats.Maximum)"
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ui-stress
-          path: stress-ui.csv
+          path: |
+            stress-ui.csv
+            hover-frames.csv
