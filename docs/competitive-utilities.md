@@ -16,6 +16,8 @@ Hatırlatıcı başlığına `10 dakika sonra çay` ya da `tea in 10 min` yazın
 
 ## Görünüm, medya ve hava
 
+Ayarlar → Modüller altında medya, ses mikseri ve sistem monitörü bağımsız olarak kapatılabilir. Windows bildirimlerini Bildirimler sayfasından yönetin.
+
 Ayarlar → Widget’lar altında kartları taşıyın veya Boş seçin. Cam yansıması yüksek karşıtlıkta kullanılmaz. Sistem diline göre Türkçe ve İngilizce etiketler yüklenir.
 
 `%LOCALAPPDATA%\NativeIsland\lyrics` içine UTF-8 `Sanatçı - Başlık.lrc` koyun. Oynatıcıdan gelen sanatçı ve başlık birebir eşleşmelidir. Örnek satır `[00:12.50]İlk dize`. Parça değiştiğinde dosya okunur. Tepside Sonraki oynatıcı / otomatik seçeneği oturumlar arasında geçer.

@@ -19,6 +19,7 @@ Use an ordinary user account. Windows notification access requires a correctly s
 
 ## Use the development build
 
+* In Settings → Modules, stop or restart the media session, mixer and system monitor services independently. Notification access has a separate setting.
 * Hover over the island. Click to pin when enabled. In Settings → Widgets, choose a card for each corner or leave it empty. Selecting a card twice swaps its position. Glass highlights are optional.
 * Open Quick tools from the tray or press **Ctrl+Alt+Space**. Under Settings → Clipboard change the shortcut, including disabling it. If Windows refuses registration the tray still works. Search Start menu entries and packaged apps. **Ctrl+D** toggles a session favorite. **Enter** opens the selection. **Esc** hides the panel.
 * Begin a local file search with **/** followed by two or more letters. Use **Down**, then **Space** to preview a result or **Enter** to reveal it. Windows Search must index that location. Click a file on the shelf for the same preview. Images and UTF-8 text have size limits.
