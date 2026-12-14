@@ -140,6 +140,7 @@ void SettingsWindow::populate() {
       SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
   }
   control(L"STATIC",L"Bir kartı başka konuma taşırsanız iki kart yer değiştirir.",0,0,224,420,470,46);
+  control(L"BUTTON",L"Cam yansıması ve saydam zemin",BS_AUTOCHECKBOX|WS_TABSTOP,324,224,475,470,28);
   select_page(page_);
 }
 void SettingsWindow::select_page(int page){
@@ -161,6 +162,7 @@ void SettingsWindow::paint(HDC dc){
 }
 void SettingsWindow::refresh() {
   auto check=[&](int id,bool value){SendDlgItemMessageW(window_,id,BM_SETCHECK,value?BST_CHECKED:BST_UNCHECKED,0);};
+  check(324,config_->glass);
   check(Follow,config_->follow_system_theme);check(Hover,config_->hover_expand);check(Collapse,config_->auto_collapse);check(Remember,config_->remember_page);
   check(Startup,config_->start_with_windows);check(PinClick,config_->pin_on_click);
   check(295,config_->windows_notifications);check(296,config_->windows_notification_content);EnableWindow(GetDlgItem(window_,297),notifications_&&config_->windows_notifications);
@@ -305,6 +307,7 @@ LRESULT SettingsWindow::handle(UINT msg,WPARAM wp,LPARAM lp) {
     if(id==260)config_->smart_notifications=checked(260);if(id==261)config_->reduced_motion=checked(261);if(id==263)config_->expire_pinned_clips=checked(263);
     if(id==Startup){bool enabled=checked(Startup);if(set_startup(enabled))config_->start_with_windows=enabled;else MessageBoxW(window_,L"Windows başlangıç kaydı güncellenemedi. Önceki ayar korundu.",L"NativeIsland",MB_OK|MB_ICONERROR);}
     if(id==PinClick)config_->pin_on_click=checked(PinClick);
+    if(id==324)config_->glass=checked(324);
     if(id==Follow)config_->follow_system_theme=checked(Follow);if(id==Hover)config_->hover_expand=checked(Hover);if(id==Collapse)config_->auto_collapse=checked(Collapse);if(id==Remember)config_->remember_page=checked(Remember);
     if(id==Reset){bool clipboard=config_->clipboard_history,startup=config_->start_with_windows;*config_=Config{};config_->clipboard_history=clipboard;config_->start_with_windows=startup;}
     changed_();refresh();if(id==Save){close();changed_();}return 0;

@@ -33,6 +33,7 @@ struct Config {
   bool hover_expand{true};
   bool clipboard_history{false};
   bool start_with_windows{false};
+  bool glass{};
   bool reduced_motion{false};
   bool smart_notifications{true};
   bool windows_notifications{false};

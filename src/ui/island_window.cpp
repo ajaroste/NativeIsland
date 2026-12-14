@@ -144,6 +144,7 @@ int IslandWindow::stress_ui(){
     if(i%10==0){
       view_.page=static_cast<Page>((i/10+1)%8);
       config_.theme_index=(i/10+1)%6;
+      config_.glass=(i/10)%2!=0;
       update_theme();
     }
     SendMessageW(window_,WM_MOUSEMOVE,0,MAKELPARAM(50,20));
@@ -699,6 +700,9 @@ void IslandWindow::update_theme() {
                  L"AppsUseLightTheme",RRF_RT_REG_DWORD,nullptr,&light,&size);
     index=light?5:0;
   }
+  HIGHCONTRASTW contrast{sizeof(contrast)};
+  view_.glass=config_.glass&&SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0)&&
+    !(contrast.dwFlags&HCF_HIGHCONTRASTON);
   view_.theme=theme_for(index,config_.custom_accent);
 }
 

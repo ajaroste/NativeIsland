@@ -37,6 +37,7 @@ struct ViewModel {
   std::vector<size_t> clipboard_indices;
   int notice_kind{};
   float notice_age{},notice_value{};
+  bool glass{};
   bool reduced_motion{};
   Page page{Page::widgets};
   Theme theme{theme_for(0)};
