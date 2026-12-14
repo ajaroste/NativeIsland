@@ -69,7 +69,7 @@ bool IslandWindow::create(bool verification,bool logon) {
   if(FAILED(RegisterDragDrop(window_,drop_target_))){drop_target_->Release();drop_target_=nullptr;DragAcceptFiles(window_,TRUE);}
   add_tray();
   if(!verification&&config_.hotkey_key&&!RegisterHotKey(window_,1,config_.hotkey_modifiers|MOD_NOREPEAT,config_.hotkey_key))MessageBoxW(window_,L"Gizleme kısayolu başka bir uygulama tarafından kullanılıyor. Ayarlardan farklı bir kısayol seçin.",L"NativeIsland",MB_OK|MB_ICONWARNING);
-  if(!verification)utility_hotkey_=RegisterHotKey(window_,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_SPACE)!=FALSE;
+  if(!verification)bind_utilities();
   if (config_.clipboard_history&&!verification) AddClipboardFormatListener(window_);
   if(!verification)reminders_.load();
   update_theme();
@@ -840,6 +840,12 @@ void IslandWindow::add_application() {
   outgoing_drag_=false;schedule_collapse();
 }
 
+void IslandWindow::bind_utilities(){
+  constexpr UINT mods[]{0,MOD_CONTROL|MOD_ALT,MOD_ALT,MOD_CONTROL|MOD_SHIFT};
+  if(utility_hotkey_)UnregisterHotKey(window_,2);
+  utility_hotkey_=config_.utility_shortcut!=0 &&
+    RegisterHotKey(window_,2,mods[config_.utility_shortcut]|MOD_NOREPEAT,VK_SPACE)!=FALSE;
+}
 void IslandWindow::open_utilities(){utilities_.open(instance_,window_,[this]{notify(L"Zamanlayıcı tamamlandı",5);MessageBeep(MB_OK);});}
 
 void IslandWindow::show_menu(POINT point) {
@@ -848,7 +854,8 @@ void IslandWindow::show_menu(POINT point) {
   AppendMenuW(menu,MF_STRING,CmdHide,manually_hidden_?L"Adayı göster":L"Adayı tamamen gizle");
   AppendMenuW(menu,MF_STRING,CmdSettings,L"Ayarlar / Konum / Kısayol");
   AppendMenuW(menu,MF_STRING,CmdReminders,L"Hatırlatıcı ekle…");
-  AppendMenuW(menu,MF_STRING,CmdUtilities,utility_hotkey_?L"Hızlı araçlar (Ctrl+Alt+Space)":L"Hızlı araçlar (kısayol kullanılamıyor)");
+  constexpr const wchar_t* shortcuts[]{L"Hızlı araçlar",L"Hızlı araçlar (Ctrl+Alt+Space)",L"Hızlı araçlar (Alt+Space)",L"Hızlı araçlar (Ctrl+Shift+Space)"};
+  AppendMenuW(menu,MF_STRING,CmdUtilities,(utility_hotkey_||!config_.utility_shortcut)?shortcuts[config_.utility_shortcut]:L"Hızlı araçlar (kısayol kullanılamıyor)");
   AppendMenuW(menu, MF_STRING | (config_.hover_expand ? MF_CHECKED : 0), CmdHover, L"Fareyle genişlet");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, CmdPrev, L"Önceki parça"); AppendMenuW(menu, MF_STRING, CmdPlay, L"Oynat / Duraklat"); AppendMenuW(menu, MF_STRING, CmdNext, L"Sonraki parça");
@@ -945,7 +952,7 @@ void IslandWindow::apply_settings() {
   if(!config_.smart_notifications){clear_windows_notice();view_.notice.clear();KillTimer(window_,kNotice);}
   if(expire_clipboard(clipboard_,GetTickCount64(),config_.clipboard_ttl_minutes,config_.expire_pinned_clips)){++clipboard_revision_;view_.scroll=0;}
   if(!config_.pin_on_click&&state_==State::pinned)state_=State::expanded;
-  if(!verification_){UnregisterHotKey(window_,1);if(config_.hotkey_key&&!RegisterHotKey(window_,1,config_.hotkey_modifiers|MOD_NOREPEAT,config_.hotkey_key))MessageBoxW(window_,L"Kısayol kullanımda. Başka bir kombinasyon seçin.",L"NativeIsland",MB_OK|MB_ICONWARNING);}
+  if(!verification_){UnregisterHotKey(window_,1);bind_utilities();if(config_.hotkey_key&&!RegisterHotKey(window_,1,config_.hotkey_modifiers|MOD_NOREPEAT,config_.hotkey_key))MessageBoxW(window_,L"Kısayol kullanımda. Başka bir kombinasyon seçin.",L"NativeIsland",MB_OK|MB_ICONWARNING);}
   config_writer_.enqueue(config_);position();
   resize_for_content();
   if(expanded_)schedule_collapse();

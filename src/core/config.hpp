@@ -11,6 +11,7 @@ struct Config {
   int monitor_index{0};
   int top_gap{7};
   int horizontal_percent{50};
+  int utility_shortcut{1};
   int hotkey_key{0x49};
   int hotkey_modifiers{3}; // Ctrl + Alt
   int theme_index{0};

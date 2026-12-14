@@ -101,6 +101,10 @@ void SettingsWindow::populate() {
   for(auto name:{L"Kapalı",L"5 dakika",L"15 dakika",L"30 dakika",L"1 saat",L"2 saat",L"24 saat"})SendMessageW(ttl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
   control(L"BUTTON",L"Sabit kayıtları da süre sonunda temizle",BS_AUTOCHECKBOX|WS_TABSTOP,263,224,257,470,28);
   control(L"STATIC",L"Pano geçmişi bellekte tutulur.\nUygulama kapatıldığında geçmiş temizlenir.\nSabitlenen kayıtlar, yukarıdaki seçenek kapalıysa süreden etkilenmez.",0,0,224,318,472,110);
+  control(L"STATIC",L"Hızlı araçlar kısayolu",0,0,224,450,210,26);
+  auto keys=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,310,460,442,236,150);
+  for(auto label:{L"Kapalı",L"Ctrl+Alt+Space",L"Alt+Space",L"Ctrl+Shift+Space"})
+    SendMessageW(keys,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
   group=3;
   control(L"STATIC",L"Takvimlerini bağla, bugünün etkinliklerini adada gör.",0,GoogleHeader,224,158,470,26);
   control(L"BUTTON",L"Google bağla (JSON)",BS_PUSHBUTTON|WS_TABSTOP,Connect,224,200,186,36);
@@ -161,6 +165,7 @@ void SettingsWindow::refresh() {
   SendDlgItemMessageW(window_,Monitor,CB_SETCURSEL,config_->monitor_index,0);
   SendDlgItemMessageW(window_,AnimationStyle,CB_SETCURSEL,config_->animation_style,0);
   SendDlgItemMessageW(window_,300,CB_SETCURSEL,config_->island_shape,0);
+  SendDlgItemMessageW(window_,310,CB_SETCURSEL,config_->utility_shortcut,0);
   WORD mods=0;if(config_->hotkey_modifiers&MOD_CONTROL)mods|=HOTKEYF_CONTROL;if(config_->hotkey_modifiers&MOD_ALT)mods|=HOTKEYF_ALT;if(config_->hotkey_modifiers&MOD_SHIFT)mods|=HOTKEYF_SHIFT;
   SendDlgItemMessageW(window_,Hotkey,HKM_SETHOTKEY,MAKEWORD(config_->hotkey_key,mods),0);check(WinKey,(config_->hotkey_modifiers&MOD_WIN)!=0);
   InvalidateRect(window_,nullptr,TRUE);
@@ -256,13 +261,14 @@ LRESULT SettingsWindow::handle(UINT msg,WPARAM wp,LPARAM lp) {
       refresh_google();return 0;
     }
     if(id==MorningHour){if(HIWORD(wp)==CBN_SELCHANGE){auto hour=SendDlgItemMessageW(window_,id,CB_GETCURSEL,0,0);if(hour>=0&&hour<24){config_->reminder_morning_hour=static_cast<int>(hour);changed_();}}return 0;}
-    if(id==AnimationStyle||id==Monitor||id==262||id==300){
+    if(id==310||id==AnimationStyle||id==Monitor||id==262||id==300){
       // Opening/focusing/closing a combo is not a settings change. In particular,
       // CB_SETCURSEL in refresh() during CBN_DROPDOWN immediately closes its list.
       if(HIWORD(wp)!=CBN_SELCHANGE)return 0;
       LRESULT selection=SendDlgItemMessageW(window_,id,CB_GETCURSEL,0,0);
       LRESULT count=SendDlgItemMessageW(window_,id,CB_GETCOUNT,0,0);
       if(selection<0||selection>=count)return 0;
+      if(id==310)config_->utility_shortcut=static_cast<int>(selection);
       if(id==AnimationStyle)config_->animation_style=static_cast<int>(selection);
       if(id==300)config_->island_shape=static_cast<int>(selection);
       if(id==Monitor)config_->monitor_index=static_cast<int>(selection);
