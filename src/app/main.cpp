@@ -10,7 +10,7 @@ int run_application(HINSTANCE instance, PWSTR command) {
   if(arguments==L"--windows-notification-probe")return ni::notification_probe();
   const bool handshake_test=arguments==L"--startup-handshake-test";
   const bool hover_profile=arguments==L"--profile-hover";
-  const bool testing=arguments==L"--render-previews"||arguments==L"--smoke-test"||handshake_test||hover_profile;
+  const bool testing=arguments==L"--render-previews"||arguments==L"--smoke-test"||handshake_test||hover_profile||arguments==L"--stress-ui";
   ni::StartupHandle starting;
   if(arguments.starts_with(L"--admin-host ")){ni::AdminHostArguments host;if(!ni::parse_admin_host(arguments,host))return ERROR_INVALID_PARAMETER;return ni::monitor_ui_host(host);}
   const bool runtime_test=arguments==L"--runtime-smoke-test";
@@ -40,6 +40,7 @@ int run_application(HINSTANCE instance, PWSTR command) {
   { ni::diagnostic("ui-constructing");ni::IslandWindow app(instance);ni::diagnostic("ui-config-loaded");
     if(!app.create(testing,logon)){result=1;if(logon)ni::diagnostic("logon-ui-create-failed");else if(!testing)MessageBoxW(nullptr,L"Arayüz oluşturulamadı. Windows grafik sürücüsü ve kullanıcı oturumunu kontrol edin. Kayıtlarınız korunur.",L"NativeIsland",MB_OK|MB_ICONERROR);}
     else if(previews)result=app.export_previews(std::filesystem::current_path()/L"out"/L"previews");
+    else if(arguments==L"--stress-ui")result=app.stress_ui();
     else if(hover_profile)result=app.profile_hover(std::filesystem::current_path()/L"hover-frames.csv");
     else if(handshake_test)result=app.run_for(6000);
     else if(arguments==L"--smoke-test")result=app.run_for(30000);

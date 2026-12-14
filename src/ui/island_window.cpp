@@ -105,6 +105,52 @@ int IslandWindow::run() {
 }
 int IslandWindow::run_for(unsigned milliseconds){SetTimer(window_,kAutoExit,milliseconds,nullptr);return run();}
 
+int IslandWindow::stress_ui(){
+  KillTimer(window_,kFullscreen);
+  config_=Config{};
+  config_.reduced_motion=true;
+  config_.hover_expand=true;
+  config_.auto_collapse=false;
+  set_expanded(false);
+  std::ofstream log("stress-ui.csv");
+  if(!log)return 60;
+  log<<"cycles,handles,gdi,user\n";
+  auto flush=[&](){
+    MSG message{};
+    while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
+      if(message.message==WM_QUIT)return false;
+      TranslateMessage(&message);
+      DispatchMessageW(&message);
+    }
+    if(auto frame=pending_frame()){
+      if(WaitForSingleObject(frame,2000)!=WAIT_OBJECT_0)return false;
+      animate(true);
+    }
+    return IsWindow(window_)!=FALSE;
+  };
+  for(int i=0;i<10000;++i){
+    if(i%10==0){
+      view_.page=static_cast<Page>((i/10+1)%8);
+      config_.theme_index=(i/10+1)%6;
+      update_theme();
+    }
+    SendMessageW(window_,WM_MOUSEMOVE,0,MAKELPARAM(50,20));
+    if(!flush()||state_!=State::expanded)return 61;
+    SendMessageW(window_,WM_MOUSELEAVE,0,0);
+    set_expanded(false);
+    if(!flush()||state_!=State::collapsed)return 62;
+    if((i+1)%100==0){
+      DWORD count{};
+      auto process=GetCurrentProcess();
+      if(!GetProcessHandleCount(process,&count))return 63;
+      log<<i+1<<','<<count<<','<<GetGuiResources(process,GR_GDIOBJECTS)
+         <<','<<GetGuiResources(process,GR_USEROBJECTS)<<std::endl;
+      if(!log)return 64;
+    }
+  }
+  return 0;
+}
+
 int IslandWindow::profile_hover(const std::filesystem::path& output) {
   using Clock = FrameTimings::Clock;
   std::ofstream report(output);

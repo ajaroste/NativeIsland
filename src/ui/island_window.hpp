@@ -29,6 +29,7 @@ public:
   bool create(bool verification=false,bool logon=false);
   int run();
   int export_previews(const std::filesystem::path& directory);
+  int stress_ui();
   int profile_hover(const std::filesystem::path& output);
   int run_for(unsigned milliseconds);
 private:
