@@ -1,4 +1,5 @@
 #pragma once
+#include "files/png_batch.hpp"
 #include "services/focus_cycle.hpp"
 #include "ui/strings.hpp"
 #include "services/weather.hpp"
@@ -28,7 +29,7 @@ class UtilityWindow {
 public:
   ~UtilityWindow(){close();}
   bool visible()const{return hwnd_&&IsWindowVisible(hwnd_);}
-  void close(){if(weather_worker_.joinable()){weather_worker_.request_stop();weather_worker_.join();}if(file_worker_.joinable()){file_worker_.request_stop();file_worker_.join();busy_=false;}if(hwnd_&&dirty_)save_note();if(indexer_.joinable()){indexer_.request_stop();indexer_.join();}if(hwnd_)DestroyWindow(hwnd_);}
+  void close(){if(converter_.joinable()){converter_.request_stop();converter_.join();}if(weather_worker_.joinable()){weather_worker_.request_stop();weather_worker_.join();}if(file_worker_.joinable()){file_worker_.request_stop();file_worker_.join();busy_=false;}if(hwnd_&&dirty_)save_note();if(indexer_.joinable()){indexer_.request_stop();indexer_.join();}if(hwnd_)DestroyWindow(hwnd_);}
   void open(HINSTANCE instance,HWND owner,std::function<void()> timer_done){
     timer_done_=std::move(timer_done);
     if(hwnd_){ShowWindow(hwnd_,SW_SHOW);SetForegroundWindow(hwnd_);SetFocus(search_);return;}
@@ -59,7 +60,7 @@ public:
     return IsDialogMessageW(hwnd_,&msg)!=FALSE;
   }
 private:
-  enum : int { Favorite=100,Search=101,Results,Launch,Refresh,Note,Save,Formula,Calculate,Minutes,Start,Stop,Wifi,Bluetooth,Display,Sound,Calculator,SearchLabel,NoteLabel,MathLabel,TimerLabel,Status,Slot,Watch,ResetWatch,WatchTime,City,Weather,Focus };
+  enum : int { Favorite=100,Search=101,Results,Launch,Refresh,Note,Save,Formula,Calculate,Minutes,Start,Stop,Wifi,Bluetooth,Display,Sound,Calculator,SearchLabel,NoteLabel,MathLabel,TimerLabel,Status,Slot,Watch,ResetWatch,WatchTime,City,Weather,Focus,Convert };
   static constexpr UINT indexed=WM_APP+30;
   FilePreview preview_;
   using Entry=LauncherEntry;
@@ -76,6 +77,7 @@ private:
     search_=control(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,Search,WS_EX_CLIENTEDGE);
     SendMessageW(search_,EM_SETLIMITTEXT,128,0);
     results_=control(L"LISTBOX",L"",WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,Results,WS_EX_CLIENTEDGE);
+    control(L"BUTTON",L"JPEG / BMP → PNG",WS_TABSTOP,Convert);
     control(L"BUTTON",strings::msg_favorite_ctrl_d(),WS_TABSTOP,Favorite);
     control(L"BUTTON",strings::msg_open(),WS_TABSTOP,Launch);control(L"BUTTON",strings::msg_refresh(),WS_TABSTOP,Refresh);
     control(L"STATIC",strings::msg_local_note_autosave_ctrl_s(),0,NoteLabel);
@@ -109,7 +111,7 @@ private:
     const UINT dpi=GetDpiForWindow(hwnd_);auto scale=[dpi](int n){return MulDiv(n,static_cast<int>(dpi),96);};
     auto place=[&](int id,int x,int y,int w,int h){MoveWindow(GetDlgItem(hwnd_,id),scale(x),scale(y),scale(w),scale(h),TRUE);};
     place(SearchLabel,16,12,580,20);place(Search,16,34,440,27);place(Refresh,464,34,112,27);
-    place(Results,16,67,560,114);place(Favorite,16,187,170,27);place(Launch,464,187,112,27);
+    place(Results,16,67,560,114);place(Favorite,16,187,170,27);place(Convert,196,187,184,27);place(Launch,464,187,112,27);
     place(NoteLabel,16,220,410,20);place(Slot,16,348,140,120);place(Note,16,242,560,100);place(Save,440,348,136,27);
     place(City,168,348,135,160);place(Weather,310,348,120,27);
     place(MathLabel,16,383,560,20);place(Formula,16,405,440,27);place(Calculate,464,405,112,27);
@@ -385,6 +387,62 @@ private:
     report.text=weather_text_.empty()?(turkish()?L"Tahmin alınamadı.":L"Forecast unavailable."):weather_text_;
     show_clipboard_preview(GetModuleHandleW(nullptr),hwnd_,report,weather_city_.c_str());
   }
+  static constexpr UINT batch_progress=WM_APP+35,batch_done=WM_APP+36;
+  std::jthread converter_;
+  void convert(){
+    if(converter_.joinable()){
+      converter_.request_stop();
+      EnableWindow(GetDlgItem(hwnd_,Convert),FALSE);
+      return;
+    }
+    ComPtr<IFileOpenDialog> picker;
+    if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,
+        __uuidof(IFileOpenDialog),reinterpret_cast<void**>(picker.put()))))return;
+    FILEOPENDIALOGOPTIONS options{};
+    COMDLG_FILTERSPEC types[]{{L"JPEG / BMP",L"*.jpg;*.jpeg;*.bmp"}};
+    if(FAILED(picker->GetOptions(&options))||
+       FAILED(picker->SetOptions(options|FOS_ALLOWMULTISELECT|FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST))||
+       FAILED(picker->SetFileTypes(1,types))||FAILED(picker->Show(hwnd_)))return;
+    ComPtr<IShellItemArray> items;
+    DWORD count{};
+    if(FAILED(picker->GetResults(items.put()))||FAILED(items->GetCount(&count))||!count)return;
+    if(count>32){status(turkish()?L"En fazla 32 dosya seçin.":L"Select up to 32 files.");return;}
+    std::vector<std::filesystem::path> files;
+    for(DWORD i=0;i<count;++i){
+      ComPtr<IShellItem> item;
+      PWSTR raw{};
+      if(FAILED(items->GetItemAt(i,item.put()))||FAILED(item->GetDisplayName(SIGDN_FILESYSPATH,&raw)))return;
+      std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> path(raw,CoTaskMemFree);
+      files.emplace_back(raw);
+    }
+    auto prompt=turkish()?L"Her kaynağın yanına .png eklensin mi? Mevcut dosyalar korunur.":L"Save .png copies beside the originals? Existing files will be skipped.";
+    if(MessageBoxW(hwnd_,prompt,L"PNG",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+    converter_=std::jthread([files=std::move(files),target=hwnd_](std::stop_token stop){
+      auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+      size_t saved=0;
+      if(SUCCEEDED(hr)){
+        saved=png_batch(files,stop,[target](size_t index,size_t total){
+          PostMessageW(target,batch_progress,index,static_cast<LPARAM>(total));
+        });
+        CoUninitialize();
+      }
+      PostMessageW(target,batch_done,saved,static_cast<LPARAM>(files.size()));
+    });
+    SetDlgItemTextW(hwnd_,Convert,strings::msg_cancel());
+  }
+  void batch_update(UINT msg,WPARAM saved,LPARAM total){
+    if(!converter_.joinable())return;
+    auto label=std::to_wstring(saved)+L"/"+std::to_wstring(total);
+    if(msg==batch_done){
+      bool cancelled=converter_.get_stop_token().stop_requested();
+      converter_.join();
+      SetDlgItemTextW(hwnd_,Convert,L"JPEG / BMP → PNG");
+      EnableWindow(GetDlgItem(hwnd_,Convert),TRUE);
+      label+=(turkish()?L" kaydedildi":L" saved");
+      if(cancelled)label+=(turkish()?L" · İptal edildi":L" · Cancelled");
+    }
+    status(L"PNG · "+label);
+  }
   void calculate(){
     auto value=UtilityMath::calculate(get_text(formula_));if(!value){status(strings::msg_invalid_calculation_or_division_by_zero());return;}
     std::wostringstream out;out<<std::setprecision(12)<<*value;status(strings::msg_result()+out.str());
@@ -431,6 +489,7 @@ private:
     case WM_CLOSE:ShowWindow(hwnd,SW_HIDE);return 0;
     case WM_DPICHANGED:{const auto* r=reinterpret_cast<const RECT*>(lp);SetWindowPos(hwnd,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);self->layout();return 0;}
     case indexed:{self->accept_index();self->indexing_=false;EnableWindow(GetDlgItem(hwnd,Refresh),TRUE);self->filter();self->status(std::to_wstring(self->entries_.size())+strings::msg_shortcuts_found());return 0;}
+    case batch_progress:case batch_done:self->batch_update(msg,wp,lp);return 0;
     case weather_ready:self->present_weather();return 0;
     case FilePreview::ready:self->preview_.present(hwnd);return 0;
     case files_ready:self->finish_files();return 0;
@@ -450,6 +509,7 @@ private:
       case Search:if(HIWORD(wp)==EN_CHANGE)self->filter();break;
       case Results:if(HIWORD(wp)==LBN_DBLCLK)self->launch();break;
       case Favorite:self->favorite();break;case Launch:self->launch();break;case Refresh:self->refresh_index();break;
+      case Convert:try{self->convert();}catch(...){MessageBeep(MB_ICONWARNING);}break;
       case Weather:self->request_weather();break;
       case Watch:self->toggle_watch(false);break;
       case ResetWatch:self->toggle_watch(true);break;

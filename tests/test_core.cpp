@@ -1,3 +1,4 @@
+#include "files/png_batch.hpp"
 #include "services/clip_vault.hpp"
 #include "services/local_calendar.hpp"
 #include "files/image_export.hpp"
@@ -89,6 +90,22 @@ int main(int argc,char** argv) {
     ni::FilePreview::read(file,entry,title);
     if(entry.pixels!=pixel)return 102;
     entry={};
+    auto bmp=file;bmp+=L".bmp";
+    BITMAPFILEHEADER header_file{};
+    header_file.bfType=0x4d42;header_file.bfOffBits=54;header_file.bfSize=58;
+    BITMAPINFOHEADER header_image{};
+    header_image.biSize=40;header_image.biBitCount=24;header_image.biPlanes=1;
+    header_image.biWidth=1;header_image.biHeight=1;
+    std::ofstream output(bmp,std::ios::binary);
+    output.write(reinterpret_cast<char*>(&header_file),sizeof(header_file));
+    output.write(reinterpret_cast<char*>(&header_image),sizeof(header_image));
+    output.write(reinterpret_cast<char*>(pixel.data()),4);output.close();
+    size_t progress=0;
+    auto on_progress=[&](size_t i,size_t){progress=i;};
+    std::stop_source cancelled;
+    cancelled.request_stop();
+    if(ni::png_batch({bmp},cancelled.get_token(),on_progress)||progress)return 116;
+    if(ni::png_batch({bmp,bmp},std::stop_token{},on_progress)!=1||progress!=2)return 117;
     file=dir/L"bad.png";
     std::ofstream(file,std::ios::binary)<<"invalid";
     ni::FilePreview::read(file,entry,title);
