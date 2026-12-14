@@ -26,7 +26,7 @@ namespace {
 constexpr wchar_t kClassName[] = L"NativeIslandOverlay";
 constexpr UINT kTelemetry = WM_APP + 1, kTray = WM_APP + 2, kCalendar=WM_APP+3, kAnimate = 1, kFullscreen = 2, kCollapseDelay = 3, kPageFade = 4, kAutoExit=5,kWaves=6,kNotice=7,kReminders=8,kReminderDelivery=9;
 enum : WPARAM { SystemChanged, MediaChanged, AudioChanged, AppsChanged };
-enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities,CmdDesktop,CmdActive,CmdRegion,CmdWifi,CmdBluetooth,CmdPlayer,CmdResources,CmdUsage,CmdReport };
+enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities,CmdDesktop,CmdActive,CmdRegion,CmdWifi,CmdBluetooth,CmdPlayer,CmdResources,CmdUsage,CmdReport,CmdChatGPT,CmdCopilot,CmdGemini };
 constexpr UINT kWindowsNotifications=10;
 struct MonitorSelect { int requested{}; int non_primary{1}; HMONITOR result{}; };
 BOOL CALLBACK monitor_at_index(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
@@ -697,6 +697,14 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (LOWORD(wparam)) {
     case CmdHide:toggle_hidden();break;
     case CmdReminders:open_reminders();break;
+    case CmdChatGPT:case CmdCopilot:case CmdGemini:{
+      // An explicit click opens a fixed HTTPS URL. No query, selection or clipboard data is sent.
+      auto url=LOWORD(wparam)==CmdChatGPT?L"https://chatgpt.com/":
+        LOWORD(wparam)==CmdCopilot?L"https://copilot.microsoft.com/":L"https://gemini.google.com/";
+      if(reinterpret_cast<INT_PTR>(ShellExecuteW(window_,L"open",url,nullptr,nullptr,SW_SHOWNORMAL))<=32)
+        MessageBeep(MB_ICONWARNING);
+      break;
+    }
     case CmdUsage:
       if(track_usage_){track_usage_=false;usage_.clear();}
       else if(!verification_&&MessageBoxW(window_,L"Ön plandaki uygulama adları ve etkin süreleri yalnız bu oturumda bellekte tutulsun mu? Kapatınca tüm sayaçlar silinir.",L"Uygulama kullanımı",MB_YESNO|MB_DEFBUTTON2)==IDYES)
@@ -1035,6 +1043,12 @@ void IslandWindow::show_menu(POINT point) {
       AppendMenuW(controls,MF_GRAYED,0,label.c_str());
     }
     AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(controls),strings::msg_system_controls());
+  }
+  if(auto ai=CreatePopupMenu()){
+    AppendMenuW(ai,MF_STRING,CmdChatGPT,L"ChatGPT");
+    AppendMenuW(ai,MF_STRING,CmdCopilot,L"Microsoft Copilot");
+    AppendMenuW(ai,MF_STRING,CmdGemini,L"Gemini");
+    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(ai),strings::english()?L"AI in browser":L"Tarayıcıda yapay zekâ");
   }
   if(auto shots=CreatePopupMenu()){
     AppendMenuW(shots,MF_STRING,CmdDesktop,strings::msg_copy_all_screens_3_sec());
