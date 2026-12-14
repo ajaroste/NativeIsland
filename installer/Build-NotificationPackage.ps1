@@ -13,6 +13,7 @@ Copy-Item -LiteralPath $binaryPath -Destination (Join-Path $stagePath 'NativeIsl
 Copy-Item -LiteralPath (Join-Path (Split-Path $binaryPath -Parent) 'NativeIslandStartup.exe') -Destination $stagePath
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'AppxManifest.xml') -Destination (Join-Path $stagePath 'AppxManifest.xml')
 Copy-Item -LiteralPath (Join-Path $repoRoot 'assets\LUCIDE-LICENSE.txt') -Destination $stagePath
+Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/licenses/PixelPerch.txt') -Destination $stagePath
 Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $stagePath
 Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\google-calendar-setup.md') -Destination $stagePath
 Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\tasks-and-sound.md') -Destination $stagePath
