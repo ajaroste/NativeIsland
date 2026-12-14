@@ -1,4 +1,5 @@
 #pragma once
+#include "ui/strings.hpp"
 #include "services/weather.hpp"
 #include "files/preview.hpp"
 #include "services/file_search.hpp"
@@ -32,7 +33,7 @@ public:
     if(hwnd_){ShowWindow(hwnd_,SW_SHOW);SetForegroundWindow(hwnd_);SetFocus(search_);return;}
     WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=proc;wc.lpszClassName=L"NativeIslandUtilities";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
     if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return;
-    hwnd_=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"NativeIsland · Hızlı Araçlar",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,640,610,owner,nullptr,instance,this);
+    hwnd_=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,strings::msg_nativeisland_quick_tools(),WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,640,610,owner,nullptr,instance,this);
     if(!hwnd_)return;
     load_note();
     layout();
@@ -70,31 +71,31 @@ private:
     return h;
   }
   void create_controls(){
-    control(L"STATIC",L"Uygulamalar · Ctrl+D favori · Dosya aramak için / ile başlayın",0,SearchLabel);
+    control(L"STATIC",strings::msg_apps_ctrl_d_to_favorite_start_with_to_find_files(),0,SearchLabel);
     search_=control(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,Search,WS_EX_CLIENTEDGE);
     SendMessageW(search_,EM_SETLIMITTEXT,128,0);
     results_=control(L"LISTBOX",L"",WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,Results,WS_EX_CLIENTEDGE);
-    control(L"BUTTON",L"★ Favori (Ctrl+D)",WS_TABSTOP,Favorite);
-    control(L"BUTTON",L"Aç",WS_TABSTOP,Launch);control(L"BUTTON",L"Yenile",WS_TABSTOP,Refresh);
-    control(L"STATIC",L"Yerel not · Otomatik kayıt · Ctrl+S",0,NoteLabel);
+    control(L"BUTTON",strings::msg_favorite_ctrl_d(),WS_TABSTOP,Favorite);
+    control(L"BUTTON",strings::msg_open(),WS_TABSTOP,Launch);control(L"BUTTON",strings::msg_refresh(),WS_TABSTOP,Refresh);
+    control(L"STATIC",strings::msg_local_note_autosave_ctrl_s(),0,NoteLabel);
     auto slot=control(L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,Slot);
-    for(auto label:{L"Not 1",L"Not 2",L"Not 3",L"Not 4"})
+    for(auto label:{strings::msg_note_1(),strings::msg_note_2(),strings::msg_note_3(),strings::msg_note_4()})
       SendMessageW(slot,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
     SendMessageW(slot,CB_SETCURSEL,0,0);
     note_=control(L"EDIT",L"",WS_TABSTOP|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,Note,WS_EX_CLIENTEDGE);
-    SendMessageW(note_,EM_SETLIMITTEXT,32768,0);control(L"BUTTON",L"Notu kaydet",WS_TABSTOP,Save);
-    control(L"STATIC",L"Hesap makinesi (+ - * / ve parantez)",0,MathLabel);
+    SendMessageW(note_,EM_SETLIMITTEXT,32768,0);control(L"BUTTON",strings::msg_save_note(),WS_TABSTOP,Save);
+    control(L"STATIC",strings::msg_calculator_and_parentheses(),0,MathLabel);
     formula_=control(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,Formula,WS_EX_CLIENTEDGE);
-    SendMessageW(formula_,EM_SETLIMITTEXT,128,0);control(L"BUTTON",L"Hesapla",WS_TABSTOP,Calculate);
-    control(L"STATIC",L"Zamanlayıcı (dakika)",0,TimerLabel);
+    SendMessageW(formula_,EM_SETLIMITTEXT,128,0);control(L"BUTTON",strings::msg_calculate(),WS_TABSTOP,Calculate);
+    control(L"STATIC",strings::msg_timer_minutes(),0,TimerLabel);
     minutes_=control(L"EDIT",L"25",WS_TABSTOP|ES_NUMBER,Minutes,WS_EX_CLIENTEDGE);
     SendMessageW(minutes_,EM_SETLIMITTEXT,3,0);
-    control(L"BUTTON",L"Başlat",WS_TABSTOP,Start);control(L"BUTTON",L"Durdur",WS_TABSTOP,Stop);
-    control(L"BUTTON",L"Wi-Fi ayarı",WS_TABSTOP,Wifi);control(L"BUTTON",L"BT ayarı",WS_TABSTOP,Bluetooth);
-    control(L"BUTTON",L"Ekran",WS_TABSTOP,Display);control(L"BUTTON",L"Ses",WS_TABSTOP,Sound);
-    control(L"BUTTON",L"Windows Hesap Makinesi",WS_TABSTOP,Calculator);
-    control(L"BUTTON",L"Kronometre",WS_TABSTOP,Watch);
-    control(L"BUTTON",L"Sıfırla",WS_TABSTOP,ResetWatch);
+    control(L"BUTTON",strings::msg_start(),WS_TABSTOP,Start);control(L"BUTTON",strings::msg_stop(),WS_TABSTOP,Stop);
+    control(L"BUTTON",strings::msg_wi_fi_setup(),WS_TABSTOP,Wifi);control(L"BUTTON",strings::msg_bt_setup(),WS_TABSTOP,Bluetooth);
+    control(L"BUTTON",strings::msg_display(),WS_TABSTOP,Display);control(L"BUTTON",strings::msg_sound(),WS_TABSTOP,Sound);
+    control(L"BUTTON",strings::msg_windows_calculator(),WS_TABSTOP,Calculator);
+    control(L"BUTTON",strings::msg_stopwatch(),WS_TABSTOP,Watch);
+    control(L"BUTTON",strings::msg_reset(),WS_TABSTOP,ResetWatch);
     control(L"STATIC",L"0:00",0,WatchTime);
     auto city=control(L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,City);
     for(auto name:weather::cities)SendMessageW(city,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
@@ -121,7 +122,7 @@ private:
   void refresh_index(){
     if(indexing_)return;
     if(indexer_.joinable())indexer_.join();
-    indexing_=true;EnableWindow(GetDlgItem(hwnd_,Refresh),FALSE);status(L"Başlat menüsü taranıyor…");
+    indexing_=true;EnableWindow(GetDlgItem(hwnd_,Refresh),FALSE);status(strings::msg_scanning_start_menu());
     const HWND target=hwnd_;
     indexer_=std::jthread([this,target](std::stop_token stop){
       const HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
@@ -195,7 +196,7 @@ private:
         }
         PostMessageW(target,files_ready,0,0);
       });
-    }catch(...){busy_=false;status(L"Arama başlatılamadı.");}
+    }catch(...){busy_=false;status(strings::msg_search_could_not_start());}
   }
   void finish_files(){
     if(!busy_)return;
@@ -205,7 +206,7 @@ private:
     if(requested_!=get_text(search_)||file_worker_.get_stop_token().stop_requested()){
       start_files();return;
     }
-    if(!response_){status(L"Windows Search kullanılamıyor.");return;}
+    if(!response_){status(strings::msg_windows_search_unavailable());return;}
     SendMessageW(results_,LB_RESETCONTENT,0,0);
     paths_.clear();
     for(auto& path:*response_){
@@ -213,7 +214,7 @@ private:
         paths_.push_back(std::move(path));
     }
     if(!paths_.empty())SendMessageW(results_,LB_SETCURSEL,0,0);
-    status(paths_.empty()?L"İndekste eşleşme yok.":L"Space ile önizle · Enter ile konumu göster.");
+    status(paths_.empty()?strings::msg_no_matches_in_the_index():strings::msg_space_to_preview_enter_to_reveal_in_folder());
   }
   void reveal(){
     auto row=static_cast<size_t>(SendMessageW(results_,LB_GETCURSEL,0,0));
@@ -221,7 +222,7 @@ private:
     auto item=ILCreateFromPathW(paths_[row].c_str());
     auto hr=item?SHOpenFolderAndSelectItems(item,0,nullptr,0):E_FAIL;
     if(item)ILFree(item);
-    if(FAILED(hr))status(L"Konum açılamadı.");
+    if(FAILED(hr))status(strings::msg_could_not_open_file_location());
     else ShowWindow(hwnd_,SW_HIDE);
   }
   void filter(){
@@ -230,11 +231,11 @@ private:
     if(busy_)file_worker_.request_stop();
     paths_.clear();
     bool files=query.starts_with(L"/");
-    SetDlgItemTextW(hwnd_,Launch,files?L"Konumu aç":L"Aç");
+    SetDlgItemTextW(hwnd_,Launch,files?strings::msg_show_in_folder():strings::msg_open());
     EnableWindow(GetDlgItem(hwnd_,Favorite),!files);
     if(files){
       if(query.size()>=3)SetTimer(hwnd_,4,250,nullptr);
-      else status(L"En az iki karakter girin.");
+      else status(strings::msg_type_at_least_two_characters());
       return;
     }
     SendMessageW(results_,WM_SETREDRAW,FALSE,0);
@@ -265,7 +266,7 @@ private:
     if(get_text(search_).starts_with(L"/")){reveal();return;}
     auto row=SendMessageW(results_,LB_GETCURSEL,0,0);if(row==LB_ERR||static_cast<size_t>(row)>=matches_.size())return;
     if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd_,L"open",entries_[matches_[static_cast<size_t>(row)]].path.c_str(),nullptr,nullptr,SW_SHOWNORMAL))>32){entries_[matches_[static_cast<size_t>(row)]].used=++sequence_;ShowWindow(hwnd_,SW_HIDE);filter();}
-    else status(L"Uygulama açılamadı.");
+    else status(strings::msg_could_not_launch_the_application());
   }
   int slot_{};
   bool dirty_{},loading_{};
@@ -296,7 +297,7 @@ private:
         }
       }
       if(SetWindowTextW(note_,value.c_str()))SendMessageW(note_,EM_SETREADONLY,FALSE,0);
-    }catch(...){status(L"Not okunamadı. Yazma kapatıldı.");}
+    }catch(...){status(strings::msg_could_not_read_this_note_editing_disabled());}
     loading_=false;
   }
   void change_slot(){
@@ -326,7 +327,7 @@ private:
       started_=Clock::now();
       if(!SetTimer(hwnd_,3,1000,nullptr))watching_=false;
     }
-    SetDlgItemTextW(hwnd_,Watch,watching_?L"Duraklat":L"Kronometre");
+    SetDlgItemTextW(hwnd_,Watch,watching_?strings::msg_pause():strings::msg_stopwatch());
     show_watch();
   }
   void save_note(){
@@ -334,14 +335,14 @@ private:
     if(!dirty_)return;
     try{
       const auto value=get_text(note_);int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),nullptr,0,nullptr,nullptr);
-      if(n<=0&&!value.empty()){status(L"Not kodlanamadı.");return;}
+      if(n<=0&&!value.empty()){status(strings::msg_could_not_encode_note());return;}
       std::string bytes(static_cast<size_t>(n),'\0');
-      if(n&&!WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),bytes.data(),n,nullptr,nullptr)){status(L"Not kodlanamadı.");return;}
-      auto path=note_path();std::error_code ec;std::filesystem::create_directories(path.parent_path(),ec);if(ec){status(L"Not klasörü oluşturulamadı.");return;}
+      if(n&&!WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),bytes.data(),n,nullptr,nullptr)){status(strings::msg_could_not_encode_note());return;}
+      auto path=note_path();std::error_code ec;std::filesystem::create_directories(path.parent_path(),ec);if(ec){status(strings::msg_could_not_create_notes_folder());return;}
       auto tmp=path;tmp+=L".tmp";std::ofstream out(tmp,std::ios::binary|std::ios::trunc);out.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));out.flush();bool ok=out.good();out.close();
-      if(!ok||!out||!MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){status(L"Not kaydedilemedi.");return;}
-      dirty_=false;status(L"Not yerel olarak kaydedildi.");
-    }catch(...){status(L"Not kaydedilemedi.");}
+      if(!ok||!out||!MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){status(strings::msg_could_not_save_note());return;}
+      dirty_=false;status(strings::msg_note_saved_locally());
+    }catch(...){status(strings::msg_could_not_save_note());}
   }
   static constexpr UINT weather_ready=WM_APP+33;
   std::jthread weather_worker_;
@@ -383,23 +384,23 @@ private:
     show_clipboard_preview(GetModuleHandleW(nullptr),hwnd_,report,weather_city_.c_str());
   }
   void calculate(){
-    auto value=UtilityMath::calculate(get_text(formula_));if(!value){status(L"Geçersiz işlem veya sıfıra bölme.");return;}
-    std::wostringstream out;out<<std::setprecision(12)<<*value;status(L"Sonuç: "+out.str());
+    auto value=UtilityMath::calculate(get_text(formula_));if(!value){status(strings::msg_invalid_calculation_or_division_by_zero());return;}
+    std::wostringstream out;out<<std::setprecision(12)<<*value;status(strings::msg_result()+out.str());
   }
   void start_timer(){
     BOOL valid=FALSE;UINT minutes=GetDlgItemInt(hwnd_,Minutes,&valid,FALSE);
-    if(!valid||minutes<1||minutes>180){status(L"1–180 dakika girin.");return;}
+    if(!valid||minutes<1||minutes>180){status(strings::msg_enter_1_180_minutes());return;}
     deadline_=std::chrono::steady_clock::now()+std::chrono::minutes(minutes);
-    if(!SetTimer(hwnd_,1,1000,nullptr)){running_=false;status(L"Zamanlayıcı başlatılamadı.");return;}
+    if(!SetTimer(hwnd_,1,1000,nullptr)){running_=false;status(strings::msg_timer_could_not_start());return;}
     running_=true;tick();
   }
   void tick(){
     if(!running_)return;
     auto left=std::chrono::ceil<std::chrono::seconds>(deadline_-std::chrono::steady_clock::now()).count();
-    if(left<=0){running_=false;KillTimer(hwnd_,1);status(L"Süre tamamlandı.");if(timer_done_)timer_done_();return;}
-    status(L"Kalan süre: "+std::to_wstring(left/60)+L" dk "+std::to_wstring(left%60)+L" sn");
+    if(left<=0){running_=false;KillTimer(hwnd_,1);status(strings::msg_time_is_up());if(timer_done_)timer_done_();return;}
+    status(strings::msg_remaining()+std::to_wstring(left/60)+strings::msg_min()+std::to_wstring(left%60)+strings::msg_sec());
   }
-  void settings(const wchar_t* uri){if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd_,L"open",uri,nullptr,nullptr,SW_SHOWNORMAL))<=32)status(L"Windows ayarı açılamadı.");}
+  void settings(const wchar_t* uri){if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd_,L"open",uri,nullptr,nullptr,SW_SHOWNORMAL))<=32)status(strings::msg_could_not_open_windows_settings());}
   static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     auto* self=reinterpret_cast<UtilityWindow*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
     if(msg==WM_NCCREATE){self=static_cast<UtilityWindow*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);self->hwnd_=hwnd;SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
@@ -408,7 +409,7 @@ private:
     case WM_CREATE:self->create_controls();return 0;
     case WM_CLOSE:ShowWindow(hwnd,SW_HIDE);return 0;
     case WM_DPICHANGED:{const auto* r=reinterpret_cast<const RECT*>(lp);SetWindowPos(hwnd,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);self->layout();return 0;}
-    case indexed:{self->accept_index();self->indexing_=false;EnableWindow(GetDlgItem(hwnd,Refresh),TRUE);self->filter();self->status(std::to_wstring(self->entries_.size())+L" kısayol bulundu.");return 0;}
+    case indexed:{self->accept_index();self->indexing_=false;EnableWindow(GetDlgItem(hwnd,Refresh),TRUE);self->filter();self->status(std::to_wstring(self->entries_.size())+strings::msg_shortcuts_found());return 0;}
     case weather_ready:self->present_weather();return 0;
     case FilePreview::ready:self->preview_.present(hwnd);return 0;
     case files_ready:self->finish_files();return 0;
@@ -436,7 +437,7 @@ private:
         self->dirty_=true;SetTimer(hwnd,2,900,nullptr);
       }break;
       case Save:self->save_note();break;case Calculate:self->calculate();break;
-      case Start:self->start_timer();break;case Stop:self->running_=false;KillTimer(hwnd,1);self->status(L"Zamanlayıcı durduruldu.");break;
+      case Start:self->start_timer();break;case Stop:self->running_=false;KillTimer(hwnd,1);self->status(strings::msg_timer_stopped());break;
       case Wifi:self->settings(L"ms-settings:network-wifi");break;case Bluetooth:self->settings(L"ms-settings:bluetooth");break;
       case Display:self->settings(L"ms-settings:display");break;case Sound:self->settings(L"ms-settings:sound");break;
       case Calculator:self->settings(L"calculator:");break;

@@ -1,3 +1,4 @@
+#include "ui/strings.hpp"
 #include "ui/settings_window.hpp"
 #include "ui/theme.hpp"
 #include <commctrl.h>
@@ -18,7 +19,7 @@ void SettingsWindow::open(HINSTANCE instance,HWND owner,Config& config,std::func
   if(window_){ShowWindow(window_,SW_SHOWNORMAL);SetForegroundWindow(window_);return;}
   config_=&config;changed_=std::move(changed);google_=google;notifications_=notifications;calendar_signature_.clear();
   WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=proc;wc.lpszClassName=L"NativeIslandSettings";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);RegisterClassW(&wc);
-  window_=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"NativeIsland · Ayarlar",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_VSCROLL,
+  window_=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,strings::msg_nativeisland_settings(),WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_VSCROLL,
     CW_USEDEFAULT,CW_USEDEFAULT,560,896,owner,nullptr,instance,this);
   dpi_=GetDpiForWindow(window_);font_=CreateFontW(-MulDiv(13,dpi_,96),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
   heading_font_=CreateFontW(-MulDiv(25,dpi_,96),0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
@@ -57,91 +58,91 @@ void SettingsWindow::populate() {
     if(group>=0)page_controls_.push_back({c,group});
     return c;
   };
-  const wchar_t* pages[]{L"Görünüm",L"Davranış",L"Pano",L"Google Takvim",L"Bildirimler",L"Google Tasks",L"Widget’lar"};
+  const wchar_t* pages[]{strings::msg_appearance(),strings::msg_behavior(),strings::msg_clipboard(),strings::msg_google_calendar(),strings::msg_notifications(),L"Google Tasks",strings::msg_widgets()};
   for(int i=0;i<7;++i)control(L"BUTTON",pages[i],BS_OWNERDRAW|WS_TABSTOP,280+i,20,116+i*54,158,44);
-  control(L"STATIC",L"Değişiklikler anında uygulanır.",0,0,212,562,280,25);
-  control(L"BUTTON",L"Sıfırla",BS_PUSHBUTTON|WS_TABSTOP,Reset,500,554,88,36);
-  control(L"BUTTON",L"Tamam",BS_PUSHBUTTON|WS_TABSTOP,Save,602,554,120,36);
+  control(L"STATIC",strings::msg_changes_apply_immediately(),0,0,212,562,280,25);
+  control(L"BUTTON",strings::msg_reset(),BS_PUSHBUTTON|WS_TABSTOP,Reset,500,554,88,36);
+  control(L"BUTTON",strings::msg_ok(),BS_PUSHBUTTON|WS_TABSTOP,Save,602,554,120,36);
   group=0;
   for(int i=0;i<6;++i)control(L"BUTTON",themes[i].name,BS_OWNERDRAW|WS_TABSTOP,ThemeBase+i,224+(i%3)*161,156+(i/3)*70,147,58);
-  control(L"BUTTON",L"Özel vurgu rengi",BS_PUSHBUTTON|WS_TABSTOP,Color,224,302,180,32);
-  control(L"BUTTON",L"Windows temasını takip et",BS_AUTOCHECKBOX|WS_TABSTOP,Follow,422,304,275,28);
-  control(L"STATIC",L"Ada biçimi",0,0,224,336,170,24);
-  HWND shape=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,300,460,332,236,140);for(auto name:{L"Kapsül",L"Damla · ekranın üstüne bağlı"})SendMessageW(shape,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
-  const wchar_t* labels[]{L"Üst boşluk",L"Opaklık",L"Animasyon süresi",L"Panel genişliği",L"Gölge"};
+  control(L"BUTTON",strings::msg_custom_accent(),BS_PUSHBUTTON|WS_TABSTOP,Color,224,302,180,32);
+  control(L"BUTTON",strings::msg_follow_windows_theme(),BS_AUTOCHECKBOX|WS_TABSTOP,Follow,422,304,275,28);
+  control(L"STATIC",strings::msg_island_shape(),0,0,224,336,170,24);
+  HWND shape=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,300,460,332,236,140);for(auto name:{strings::msg_capsule(),strings::msg_drop_attached_to_top()})SendMessageW(shape,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
+  const wchar_t* labels[]{strings::msg_top_gap(),strings::msg_opacity(),strings::msg_animation_duration(),strings::msg_panel_width(),strings::msg_shadow()};
   int minimum[]{0,50,120,465,0},maximum[]{40,100,600,650,100};
   for(int i=0;i<5;++i){control(L"STATIC",labels[i],0,0,224,376+i*32,180,24);HWND c=control(TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,Gap+i,400,370+i*32,250,28);SendMessageW(c,TBM_SETRANGE,TRUE,MAKELPARAM(minimum[i],maximum[i]));control(L"STATIC",L"",SS_RIGHT,290+i,650,376+i*32,50,24);}
   group=1;
-  control(L"BUTTON",L"Fare üzerine gelince aç",BS_AUTOCHECKBOX|WS_TABSTOP,Hover,224,156,230,28);
-  control(L"BUTTON",L"Fare ayrılınca küçült",BS_AUTOCHECKBOX|WS_TABSTOP,Collapse,476,156,230,28);
-  control(L"BUTTON",L"Son sekmeyi hatırla",BS_AUTOCHECKBOX|WS_TABSTOP,Remember,224,190,230,28);
-  control(L"BUTTON",L"Tıklayınca açık tut",BS_AUTOCHECKBOX|WS_TABSTOP,PinClick,476,190,230,28);
-  control(L"BUTTON",L"Windows başladığında aç",BS_AUTOCHECKBOX|WS_TABSTOP,Startup,224,224,230,28);
-  control(L"BUTTON",L"Hareketi azalt",BS_AUTOCHECKBOX|WS_TABSTOP,261,476,224,230,28);
-  control(L"STATIC",L"Açılış animasyonu",0,257,224,270,205,26);
+  control(L"BUTTON",strings::msg_expand_on_hover(),BS_AUTOCHECKBOX|WS_TABSTOP,Hover,224,156,230,28);
+  control(L"BUTTON",strings::msg_collapse_on_leave(),BS_AUTOCHECKBOX|WS_TABSTOP,Collapse,476,156,230,28);
+  control(L"BUTTON",strings::msg_remember_last_tab(),BS_AUTOCHECKBOX|WS_TABSTOP,Remember,224,190,230,28);
+  control(L"BUTTON",strings::msg_keep_open_on_click(),BS_AUTOCHECKBOX|WS_TABSTOP,PinClick,476,190,230,28);
+  control(L"BUTTON",strings::msg_run_at_sign_in(),BS_AUTOCHECKBOX|WS_TABSTOP,Startup,224,224,230,28);
+  control(L"BUTTON",strings::msg_reduce_motion(),BS_AUTOCHECKBOX|WS_TABSTOP,261,476,224,230,28);
+  control(L"STATIC",strings::msg_opening_animation(),0,257,224,270,205,26);
   HWND styles=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,AnimationStyle,460,262,236,170);
-  for(auto name:{L"Yumuşak",L"Yaylı",L"Hızlı",L"Animasyonsuz"})SendMessageW(styles,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
-  control(L"STATIC",L"Monitör",0,0,224,311,180,24);
+  for(auto name:{strings::msg_smooth(),strings::msg_spring(),strings::msg_fast(),strings::msg_none()})SendMessageW(styles,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
+  control(L"STATIC",strings::msg_monitor(),0,0,224,311,180,24);
   HWND monitors=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,Monitor,460,303,236,180);
   int count=0;EnumDisplayMonitors(nullptr,nullptr,count_monitors,reinterpret_cast<LPARAM>(&count));
-  for(int i=0;i<count;++i){std::wstring label=i?L"Ek monitör "+std::to_wstring(i):L"Ana monitör";SendMessageW(monitors,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));}
-  control(L"STATIC",L"Yatay konum",0,0,224,357,205,24);
-  control(L"BUTTON",L"Sol",BS_PUSHBUTTON|WS_TABSTOP,Left,460,345,72,32);control(L"BUTTON",L"Ortala",BS_PUSHBUTTON|WS_TABSTOP,Center,542,345,72,32);control(L"BUTTON",L"Sağ",BS_PUSHBUTTON|WS_TABSTOP,Right,624,345,72,32);
-  control(L"STATIC",L"Gizle / göster kısayolu",0,0,224,398,210,24);
-  control(HOTKEY_CLASSW,L"",WS_TABSTOP,Hotkey,460,389,128,30);control(L"BUTTON",L"Win tuşu",BS_AUTOCHECKBOX|WS_TABSTOP,WinKey,601,389,102,30);
-  control(L"BUTTON",L"Akıllı bildirimler",BS_AUTOCHECKBOX|WS_TABSTOP,260,224,441,230,28);
-  control(L"BUTTON",L"Ada içinde çan bildirimi",BS_AUTOCHECKBOX|WS_TABSTOP,MorningEnabled,476,441,230,28);
-  control(L"STATIC",L"Gün başlangıcı",0,0,224,493,205,24);
+  for(int i=0;i<count;++i){std::wstring label=i?strings::msg_monitor_alt()+std::to_wstring(i):strings::msg_primary_monitor();SendMessageW(monitors,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));}
+  control(L"STATIC",strings::msg_horizontal_position(),0,0,224,357,205,24);
+  control(L"BUTTON",strings::msg_left(),BS_PUSHBUTTON|WS_TABSTOP,Left,460,345,72,32);control(L"BUTTON",strings::msg_center(),BS_PUSHBUTTON|WS_TABSTOP,Center,542,345,72,32);control(L"BUTTON",strings::msg_right(),BS_PUSHBUTTON|WS_TABSTOP,Right,624,345,72,32);
+  control(L"STATIC",strings::msg_toggle_visibility(),0,0,224,398,210,24);
+  control(HOTKEY_CLASSW,L"",WS_TABSTOP,Hotkey,460,389,128,30);control(L"BUTTON",strings::msg_win_key(),BS_AUTOCHECKBOX|WS_TABSTOP,WinKey,601,389,102,30);
+  control(L"BUTTON",strings::msg_smart_notifications(),BS_AUTOCHECKBOX|WS_TABSTOP,260,224,441,230,28);
+  control(L"BUTTON",strings::msg_show_bell_on_island(),BS_AUTOCHECKBOX|WS_TABSTOP,MorningEnabled,476,441,230,28);
+  control(L"STATIC",strings::msg_start_of_day(),0,0,224,493,205,24);
   HWND hours=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,MorningHour,460,485,236,160);
   for(int hour=0;hour<24;++hour){auto label=std::format(L"{:02}:00",hour);SendMessageW(hours,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));}
   group=2;
-  control(L"STATIC",L"Kopyalanan metin ve görseller için saklama süresi.",0,0,224,158,470,26);
-  control(L"STATIC",L"Otomatik temizleme",0,0,224,208,210,26);
+  control(L"STATIC",strings::msg_retention_for_copied_text_and_images(),0,0,224,158,470,26);
+  control(L"STATIC",strings::msg_auto_clear(),0,0,224,208,210,26);
   HWND ttl=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,262,460,200,236,180);
-  for(auto name:{L"Kapalı",L"5 dakika",L"15 dakika",L"30 dakika",L"1 saat",L"2 saat",L"24 saat"})SendMessageW(ttl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
-  control(L"BUTTON",L"Sabit kayıtları da süre sonunda temizle",BS_AUTOCHECKBOX|WS_TABSTOP,263,224,257,470,28);
-  control(L"BUTTON",L"Sabit metinleri Windows DPAPI ile sakla (64K karakter)",BS_AUTOCHECKBOX|WS_TABSTOP,325,224,293,476,28);
-  control(L"STATIC",L"Kalıcı kayıt için pano izlemeyi açın ve sabit kayıtların süre sınırını kapatın. Görseller yalnızca bellekte tutulur. İzlemeyi kapatınca kayıtlar silinir.",0,0,224,330,472,96);
-  control(L"STATIC",L"Hızlı araçlar kısayolu",0,0,224,450,210,26);
+  for(auto name:{strings::msg_off(),strings::msg_5_minutes(),strings::msg_15_minutes(),strings::msg_30_minutes(),strings::msg_1_hour(),strings::msg_2_hours(),strings::msg_24_hours()})SendMessageW(ttl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
+  control(L"BUTTON",strings::msg_also_expire_pinned_items(),BS_AUTOCHECKBOX|WS_TABSTOP,263,224,257,470,28);
+  control(L"BUTTON",strings::msg_save_pinned_text_with_windows_dpapi_64k_characters(),BS_AUTOCHECKBOX|WS_TABSTOP,325,224,293,476,28);
+  control(L"STATIC",strings::msg_to_save_pins_enable_clipboard_monitoring_and_turn_off_pin_expiry_images_stay_in_memory_disabling_monitoring_clears_saved_pins(),0,0,224,330,472,96);
+  control(L"STATIC",strings::msg_quick_tools_shortcut(),0,0,224,450,210,26);
   auto keys=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,310,460,442,236,150);
-  for(auto label:{L"Kapalı",L"Ctrl+Alt+Space",L"Alt+Space",L"Ctrl+Shift+Space"})
+  for(auto label:{strings::msg_off(),L"Ctrl+Alt+Space",L"Alt+Space",L"Ctrl+Shift+Space"})
     SendMessageW(keys,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
   group=3;
   control(L"STATIC",L"Takvimlerini bağla, bugünün etkinliklerini adada gör.",0,GoogleHeader,224,158,470,26);
-  control(L"BUTTON",L"Google bağla (JSON)",BS_PUSHBUTTON|WS_TABSTOP,Connect,224,200,186,36);
-  control(L"BUTTON",L"Eşitle",BS_PUSHBUTTON|WS_TABSTOP,Sync,422,200,100,36);
-  control(L"BUTTON",L"Bağlantıyı kaldır",BS_PUSHBUTTON|WS_TABSTOP,Disconnect,534,200,162,36);
+  control(L"BUTTON",strings::msg_connect_google_json(),BS_PUSHBUTTON|WS_TABSTOP,Connect,224,200,186,36);
+  control(L"BUTTON",strings::msg_sync(),BS_PUSHBUTTON|WS_TABSTOP,Sync,422,200,100,36);
+  control(L"BUTTON",strings::msg_disconnect(),BS_PUSHBUTTON|WS_TABSTOP,Disconnect,534,200,162,36);
   control(L"STATIC",L"",0,GoogleStatus,224,254,472,48);
-  control(L"STATIC",L"Gösterilecek takvimler",0,0,224,318,470,24);
+  control(L"STATIC",strings::msg_visible_calendars(),0,0,224,318,470,24);
   control(L"LISTBOX",L"",LBS_EXTENDEDSEL|LBS_NOTIFY|WS_BORDER|WS_VSCROLL|WS_TABSTOP,Calendars,224,348,472,126);
   control(L"STATIC",L"Ctrl ile birden fazla takvim seçebilirsin.",0,0,224,493,268,28);
-  control(L"BUTTON",L"Seçimi uygula",BS_PUSHBUTTON|WS_TABSTOP,ApplyCalendars,526,488,170,34);
+  control(L"BUTTON",strings::msg_apply_selection(),BS_PUSHBUTTON|WS_TABSTOP,ApplyCalendars,526,488,170,34);
   group=4;
-  control(L"BUTTON",L"Windows bildirimlerini adada göster",BS_AUTOCHECKBOX|WS_TABSTOP,295,224,158,472,28);
-  control(L"BUTTON",L"Mesaj başlığını ve içeriğini göster",BS_AUTOCHECKBOX|WS_TABSTOP,296,224,200,472,28);
-  control(L"BUTTON",L"Erişim izni ver",BS_PUSHBUTTON|WS_TABSTOP,297,224,252,200,36);
-  control(L"BUTTON",L"Windows bildirim ayarları",BS_PUSHBUTTON|WS_TABSTOP,298,438,252,258,36);
+  control(L"BUTTON",strings::msg_show_windows_notifications_on_island(),BS_AUTOCHECKBOX|WS_TABSTOP,295,224,158,472,28);
+  control(L"BUTTON",strings::msg_show_message_titles_and_content(),BS_AUTOCHECKBOX|WS_TABSTOP,296,224,200,472,28);
+  control(L"BUTTON",strings::msg_grant_access(),BS_PUSHBUTTON|WS_TABSTOP,297,224,252,200,36);
+  control(L"BUTTON",strings::msg_windows_notification_settings(),BS_PUSHBUTTON|WS_TABSTOP,298,438,252,258,36);
   control(L"STATIC",L"",0,299,224,310,472,64);
   control(L"STATIC",L"Tüm uygulamaların yeni Windows bildirimleri 8 saniye görünür.\nEski bildirimler tekrar gösterilmez. İçerikler dosyaya kaydedilmez.\nİçeriği gizleyerek yalnızca uygulama adını gösterebilirsin.\nWindows'un kendi bildirimleri silinmez veya kapatılmaz.",0,0,224,390,472,118);
   group=5;
   control(L"STATIC",L"Çan yanındaki görev ikonundan görevlerini gör, ekle ve tamamla.",0,0,224,158,472,26);
-  control(L"BUTTON",L"Tasks izni ver",BS_PUSHBUTTON|WS_TABSTOP,301,224,200,220,36);
-  control(L"BUTTON",L"JSON ile bağla",BS_PUSHBUTTON|WS_TABSTOP,302,460,200,236,36);
+  control(L"BUTTON",strings::msg_allow_tasks(),BS_PUSHBUTTON|WS_TABSTOP,301,224,200,220,36);
+  control(L"BUTTON",strings::msg_connect_via_json(),BS_PUSHBUTTON|WS_TABSTOP,302,460,200,236,36);
   control(L"STATIC",L"",0,303,224,254,472,58);
-  control(L"STATIC",L"Görev listesi",0,0,224,328,200,24);
+  control(L"STATIC",strings::msg_task_list(),0,0,224,328,200,24);
   control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,304,224,360,472,160);
-  control(L"BUTTON",L"Şimdi eşitle",BS_PUSHBUTTON|WS_TABSTOP,305,224,412,160,34);
+  control(L"BUTTON",strings::msg_sync_now(),BS_PUSHBUTTON|WS_TABSTOP,305,224,412,160,34);
   control(L"STATIC",L"Google Cloud projesinde Tasks API'yi etkinleştirin.\nTasks için ek izin tarayıcıda onaylanır; Takvim salt okunur kalır.\nİzinler ve liste seçimi güncellemelerde korunur.\nBağlantı kaldırma: Google Takvim sayfası (iki servisi de ayırır).",0,0,224,458,472,72);
   group=6;
-  const wchar_t* positions[]{L"Sol üst",L"Sağ üst",L"Sol alt",L"Sağ alt"};
+  const wchar_t* positions[]{strings::msg_top_left(),strings::msg_top_right(),strings::msg_bottom_left(),strings::msg_bottom_right()};
   for(int i=0;i<4;++i){
     control(L"STATIC",positions[i],0,0,224,178+60*i,205,26);
     auto box=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,320+i,460,170+60*i,236,174);
-    for(auto label:{L"Boş",L"CPU",L"GPU",L"RAM",L"Disk"})
+    for(auto label:{strings::msg_empty(),L"CPU",L"GPU",L"RAM",L"Disk"})
       SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
   }
-  control(L"STATIC",L"Bir kartı başka konuma taşırsanız iki kart yer değiştirir.",0,0,224,420,470,46);
-  control(L"BUTTON",L"Cam yansıması ve saydam zemin",BS_AUTOCHECKBOX|WS_TABSTOP,324,224,475,470,28);
+  control(L"STATIC",strings::msg_selecting_a_card_from_another_position_swaps_the_two_cards(),0,0,224,420,470,46);
+  control(L"BUTTON",strings::msg_glass_highlight_and_translucent_background(),BS_AUTOCHECKBOX|WS_TABSTOP,324,224,475,470,28);
   select_page(page_);
 }
 void SettingsWindow::select_page(int page){
@@ -157,8 +158,8 @@ void SettingsWindow::paint(HDC dc){
   card(204,108,518,430,RGB(25,30,39));
   auto text=[&](const wchar_t* value,int x,int y,int w,int h,HFONT font,COLORREF color){auto old=SelectObject(dc,font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,color);RECT r{scale(x),scale(y),scale(x+w),scale(y+h)};DrawTextW(dc,value,-1,&r,DT_LEFT|DT_VCENTER|DT_SINGLELINE);SelectObject(dc,old);};
   text(L"NativeIsland",24,18,400,34,heading_font_,RGB(242,245,250));
-  text(L"Adanı kendine göre düzenle.",24,56,500,26,font_,RGB(147,160,181));
-  const wchar_t* names[]{L"Tema ve görünüm",L"Davranış ve konum",L"Pano ve gizlilik",L"Google Takvim",L"Windows bildirimleri",L"Google Tasks · Yapılacaklar",L"Sistem widget’ları"};
+  text(strings::msg_customize_your_island(),24,56,500,26,font_,RGB(147,160,181));
+  const wchar_t* names[]{strings::msg_theme_and_appearance(),strings::msg_behavior_and_position(),strings::msg_clipboard_and_privacy(),strings::msg_google_calendar(),strings::msg_windows_notifications(),strings::msg_google_tasks_to_do(),strings::msg_system_widgets()};
   text(names[page_],224,116,470,30,font_,RGB(236,240,248));
 }
 void SettingsWindow::refresh() {

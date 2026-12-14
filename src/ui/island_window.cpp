@@ -1,3 +1,4 @@
+#include "ui/strings.hpp"
 #include "services/app_resources.hpp"
 #include "services/clip_vault.hpp"
 #include "services/radio_control.hpp"
@@ -967,18 +968,18 @@ void IslandWindow::show_resources(){
 
 void IslandWindow::show_menu(POINT point) {
   HMENU menu = CreatePopupMenu();
-  AppendMenuW(menu, MF_STRING, CmdToggle, expanded_ ? L"Küçült" : L"Genişlet");
-  AppendMenuW(menu,MF_STRING,CmdHide,manually_hidden_?L"Adayı göster":L"Adayı tamamen gizle");
-  AppendMenuW(menu,MF_STRING,CmdSettings,L"Ayarlar / Konum / Kısayol");
-  AppendMenuW(menu,MF_STRING,CmdReminders,L"Hatırlatıcı ekle…");
-  constexpr const wchar_t* shortcuts[]{L"Hızlı araçlar",L"Hızlı araçlar (Ctrl+Alt+Space)",L"Hızlı araçlar (Alt+Space)",L"Hızlı araçlar (Ctrl+Shift+Space)"};
-  AppendMenuW(menu,MF_STRING,CmdUtilities,(utility_hotkey_||!config_.utility_shortcut)?shortcuts[config_.utility_shortcut]:L"Hızlı araçlar (kısayol kullanılamıyor)");
+  AppendMenuW(menu, MF_STRING, CmdToggle, expanded_ ? strings::msg_collapse() : strings::msg_expand());
+  AppendMenuW(menu,MF_STRING,CmdHide,manually_hidden_?strings::msg_show_island():strings::msg_hide_island());
+  AppendMenuW(menu,MF_STRING,CmdSettings,strings::msg_settings_position_shortcut());
+  AppendMenuW(menu,MF_STRING,CmdReminders,strings::msg_add_reminder_alt());
+  const wchar_t* shortcuts[]{strings::msg_quick_tools(),strings::msg_quick_tools_ctrl_alt_space(),strings::msg_quick_tools_alt_space(),strings::msg_quick_tools_ctrl_shift_space()};
+  AppendMenuW(menu,MF_STRING,CmdUtilities,(utility_hotkey_||!config_.utility_shortcut)?shortcuts[config_.utility_shortcut]:strings::msg_quick_tools_shortcut_unavailable());
   if(auto controls=CreatePopupMenu()){
-    AppendMenuW(controls,MF_STRING,CmdUsage,track_usage_?L"Süre takibini kapat ve sil":L"Oturum için süre takibini aç…");
-    if(track_usage_)AppendMenuW(controls,MF_STRING,CmdReport,L"Bugün ve son 7 gün…");
-    AppendMenuW(controls,MF_STRING,CmdResources,L"Bellek kullanımı · Uygulamalar…");
-    AppendMenuW(controls,MF_STRING,CmdWifi,L"Wi-Fi aç / kapat…");
-    AppendMenuW(controls,MF_STRING,CmdBluetooth,L"Bluetooth aç / kapat…");
+    AppendMenuW(controls,MF_STRING,CmdUsage,track_usage_?strings::msg_stop_tracking_and_clear_totals():strings::msg_track_time_for_this_session());
+    if(track_usage_)AppendMenuW(controls,MF_STRING,CmdReport,strings::msg_today_and_last_7_days());
+    AppendMenuW(controls,MF_STRING,CmdResources,strings::msg_memory_use_applications());
+    AppendMenuW(controls,MF_STRING,CmdWifi,strings::msg_turn_wi_fi_on_or_off());
+    AppendMenuW(controls,MF_STRING,CmdBluetooth,strings::msg_turn_bluetooth_on_or_off());
     SYSTEM_POWER_STATUS power{};
     if(GetSystemPowerStatus(&power)){
       auto battery=power.BatteryLifePercent<=100?std::format(L"Pil %{}",power.BatteryLifePercent):L"Pil verisi yok";
@@ -986,23 +987,23 @@ void IslandWindow::show_menu(POINT point) {
       auto label=battery+L" · "+source+(power.SystemStatusFlag==1?L" · Pil tasarrufu":L"");
       AppendMenuW(controls,MF_GRAYED,0,label.c_str());
     }
-    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(controls),L"Sistem denetimleri");
+    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(controls),strings::msg_system_controls());
   }
   if(auto shots=CreatePopupMenu()){
-    AppendMenuW(shots,MF_STRING,CmdDesktop,L"Tüm ekranları panoya kopyala (3 sn)");
-    AppendMenuW(shots,MF_STRING,CmdActive,L"Aktif pencerenin görünür alanını panoya kopyala (3 sn)");
-    AppendMenuW(shots,MF_STRING,CmdRegion,L"Alan seç · Windows Ekran Alıntısı Aracı");
-    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(shots),L"Ekran görüntüsü");
+    AppendMenuW(shots,MF_STRING,CmdDesktop,strings::msg_copy_all_screens_3_sec());
+    AppendMenuW(shots,MF_STRING,CmdActive,strings::msg_copy_visible_foreground_bounds_3_sec());
+    AppendMenuW(shots,MF_STRING,CmdRegion,strings::msg_select_region_windows_snipping_tool());
+    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(shots),strings::msg_screenshot());
   }
-  AppendMenuW(menu, MF_STRING | (config_.hover_expand ? MF_CHECKED : 0), CmdHover, L"Fareyle genişlet");
+  AppendMenuW(menu, MF_STRING | (config_.hover_expand ? MF_CHECKED : 0), CmdHover, strings::msg_expand_on_hover_alt());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu,MF_STRING,CmdPlayer,L"Sonraki oynatıcı / otomatik");
-  AppendMenuW(menu, MF_STRING, CmdPrev, L"Önceki parça"); AppendMenuW(menu, MF_STRING, CmdPlay, L"Oynat / Duraklat"); AppendMenuW(menu, MF_STRING, CmdNext, L"Sonraki parça");
+  AppendMenuW(menu,MF_STRING,CmdPlayer,strings::msg_next_player_automatic());
+  AppendMenuW(menu, MF_STRING, CmdPrev, strings::msg_previous_track()); AppendMenuW(menu, MF_STRING, CmdPlay, strings::msg_play_pause()); AppendMenuW(menu, MF_STRING, CmdNext, strings::msg_next_track());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING | (config_.clipboard_history ? MF_CHECKED : 0), CmdClipboard, config_.save_pinned_text?L"Pano geçmişi (sabit metinler şifreli)":L"Pano geçmişi (yalnızca bellek)");
-  AppendMenuW(menu, MF_STRING | (config_.start_with_windows ? MF_CHECKED : 0), CmdStartup, L"Windows ile başlat");
-  AppendMenuW(menu, MF_STRING | (view_.files.empty() ? MF_GRAYED : 0), CmdClearFiles, L"Dosya rafını temizle");
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); AppendMenuW(menu, MF_STRING, CmdExit, L"Çıkış");
+  AppendMenuW(menu, MF_STRING | (config_.clipboard_history ? MF_CHECKED : 0), CmdClipboard, config_.save_pinned_text?strings::msg_clipboard_history_encrypted_text_pins():strings::msg_clipboard_history_memory_only());
+  AppendMenuW(menu, MF_STRING | (config_.start_with_windows ? MF_CHECKED : 0), CmdStartup, strings::msg_run_at_sign_in_alt());
+  AppendMenuW(menu, MF_STRING | (view_.files.empty() ? MF_GRAYED : 0), CmdClearFiles, strings::msg_clear_shelf());
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); AppendMenuW(menu, MF_STRING, CmdExit, strings::msg_exit());
   SetForegroundWindow(window_); TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, window_, nullptr); DestroyMenu(menu);
 }
 

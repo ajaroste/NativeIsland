@@ -1,3 +1,4 @@
+#include "ui/strings.hpp"
 #include "services/local_calendar.hpp"
 #include <commdlg.h>
 #include <fstream>
@@ -11,7 +12,7 @@ void ReminderWindow::open(HINSTANCE instance,HWND owner,ReminderStore& store,std
   instance_=instance;store_=&store;changed_=std::move(changed);
   INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_DATE_CLASSES};InitCommonControlsEx(&cc);
   WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=proc;wc.lpszClassName=L"NativeIslandReminders";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);RegisterClassW(&wc);
-  window_=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"Hatırlatıcı ekle",WS_POPUP|WS_CAPTION|WS_SYSMENU,0,0,420,210,owner,nullptr,instance,this);
+  window_=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,strings::msg_add_reminder(),WS_POPUP|WS_CAPTION|WS_SYSMENU,0,0,420,210,owner,nullptr,instance,this);
   if(!window_)return;dpi_=GetDpiForWindow(window_);font_=CreateFontW(-MulDiv(13,dpi_,96),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
   RECT rect{0,0,MulDiv(400,dpi_,96),MulDiv(176,dpi_,96)};AdjustWindowRectExForDpi(&rect,GetWindowLongW(window_,GWL_STYLE),FALSE,WS_EX_TOOLWINDOW,dpi_);
   MONITORINFO monitor{sizeof(monitor)};GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST),&monitor);RECT island{};GetWindowRect(owner,&island);
@@ -22,12 +23,12 @@ void ReminderWindow::open(HINSTANCE instance,HWND owner,ReminderStore& store,std
 }
 void ReminderWindow::populate(){
   auto c=[&](const wchar_t* cls,const wchar_t* title,DWORD style,int id,int x,int y,int w,int h){HWND hwnd=CreateWindowExW(0,cls,title,WS_CHILD|WS_VISIBLE|style,MulDiv(x,dpi_,96),MulDiv(y,dpi_,96),MulDiv(w,dpi_,96),MulDiv(h,dpi_,96),window_,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),instance_,nullptr);SendMessageW(hwnd,WM_SETFONT,reinterpret_cast<WPARAM>(font_),TRUE);return hwnd;};
-  HWND title=c(L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL,Title,16,16,368,30);SendMessageW(title,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Örnek: 10 dakika sonra su iç"));SendMessageW(title,EM_SETLIMITTEXT,2048,0);
+  HWND title=c(L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL,Title,16,16,368,30);SendMessageW(title,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(strings::msg_example_drink_water_in_10_min()));SendMessageW(title,EM_SETLIMITTEXT,2048,0);
   c(DATETIMEPICK_CLASSW,L"",DTS_SHORTDATEFORMAT|WS_TABSTOP,Date,16,58,154,28);c(DATETIMEPICK_CLASSW,L"",DTS_TIMEFORMAT|WS_TABSTOP,Time,180,58,100,28);
-  c(L"BUTTON",L"Tüm gün",BS_AUTOCHECKBOX|WS_TABSTOP,AllDay,290,58,94,28);
+  c(L"BUTTON",strings::msg_all_day(),BS_AUTOCHECKBOX|WS_TABSTOP,AllDay,290,58,94,28);
   c(L"STATIC",L"",0,Status,16,94,368,30);
-  c(L"BUTTON",L"ICS al…",BS_PUSHBUTTON|WS_TABSTOP,501,16,134,130,28);
-  c(L"BUTTON",L"İptal",BS_PUSHBUTTON|WS_TABSTOP,IDCANCEL,174,134,100,28);c(L"BUTTON",L"Ekle",BS_DEFPUSHBUTTON|WS_TABSTOP,Add,284,134,100,28);
+  c(L"BUTTON",strings::msg_import_ics(),BS_PUSHBUTTON|WS_TABSTOP,501,16,134,130,28);
+  c(L"BUTTON",strings::msg_cancel(),BS_PUSHBUTTON|WS_TABSTOP,IDCANCEL,174,134,100,28);c(L"BUTTON",strings::msg_add(),BS_DEFPUSHBUTTON|WS_TABSTOP,Add,284,134,100,28);
 }
 LRESULT CALLBACK ReminderWindow::proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){auto* self=reinterpret_cast<ReminderWindow*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));if(msg==WM_NCCREATE){self=static_cast<ReminderWindow*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);self->window_=hwnd;SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}return self?self->handle(msg,wp,lp):DefWindowProcW(hwnd,msg,wp,lp);}
 LRESULT ReminderWindow::handle(UINT msg,WPARAM wp,LPARAM lp){switch(msg){
