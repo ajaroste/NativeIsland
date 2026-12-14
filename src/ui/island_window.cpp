@@ -89,9 +89,19 @@ bool IslandWindow::create(bool verification,bool logon) {
   planned_height_=config_.collapsed_height;
   resize_for_content();
   ShowWindow(window_, SW_SHOWNOACTIVATE); render();
-  monitor_.start([hwnd = window_] { PostMessageW(hwnd, kTelemetry, SystemChanged, 0); });
-  media_.start([hwnd = window_] { PostMessageW(hwnd, kTelemetry, MediaChanged, 0); });
-  audio_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,AudioChanged,0);});
+  monitor_module_.Initialize([this]{
+    monitor_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,SystemChanged,0);});
+    return true;
+  },[this]{monitor_.stop();system_snapshot_={};bluetooth_baseline_=false;});
+  media_module_.Initialize([this]{
+    media_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,MediaChanged,0);});
+    return true;
+  },[this]{media_.stop();media_snapshot_={};});
+  audio_module_.Initialize([this]{
+    audio_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,AudioChanged,0);});
+    return true;
+  },[this]{audio_.stop();view_.audio={};previous_audio_={};audio_baseline_=false;});
+  sync_services();
   apps_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,AppsChanged,0);},!verification);
   google_calendar_.start(reminders_,[hwnd=window_]{PostMessageW(hwnd,kCalendar,0,0);},!verification);
   if(!verification){
@@ -295,7 +305,7 @@ int IslandWindow::export_previews(const std::filesystem::path& directory) {
   settings_.open(instance_,window_,config_,[&]{++settings_changes;},&google_calendar_);
   HWND settings_hwnd=owned_window(L"NativeIslandSettings");if(!settings_hwnd)return 29;
   Config settings_before=config_;
-  for(int page=0;page<7;++page){int before=settings_changes;SendMessageW(settings_hwnd,WM_COMMAND,MAKEWPARAM(280+page,BN_CLICKED),0);pump(40);if(settings_changes!=before)return 40;
+  for(int page=0;page<8;++page){int before=settings_changes;SendMessageW(settings_hwnd,WM_COMMAND,MAKEWPARAM(280+page,BN_CLICKED),0);pump(40);if(settings_changes!=before)return 40;
     if(!settings_.capture_preview(directory/(L"settings-"+std::to_wstring(page)+L".png")))return 40;
     if(IsWindowVisible(GetDlgItem(settings_hwnd,273))!=(page==3)||IsWindowVisible(GetDlgItem(settings_hwnd,200))!=(page==0))return 40;
   }
@@ -500,6 +510,13 @@ int IslandWindow::export_previews(const std::filesystem::path& directory) {
   config_.reduced_motion=true;config_.pin_on_click=false;set_expanded(true,true);if(state_==State::pinned)return 19;
   config_.pin_on_click=true;set_expanded(true,true);if(state_!=State::pinned)return 20;
   report<<"PASS click-to-pin setting gates pinned state\n";
+  config_.monitor_enabled=config_.media_enabled=config_.audio_enabled=false;
+  sync_services();
+  if(monitor_module_.running()||audio_module_.running()||media_module_.running())return 114;
+  config_.monitor_enabled=config_.media_enabled=config_.audio_enabled=true;
+  sync_services();
+  if(!monitor_module_.running()||!audio_module_.running()||!media_module_.running())return 115;
+  report<<"PASS service disable and restart\n";
   // Exercise resource recreation without resetting the runner's display driver.
   renderer_.discard_device();
   RECT client{};
@@ -538,9 +555,9 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     {
       FrameSection data(&FrameTimings::data);
       switch(wparam){
-        case SystemChanged:system_snapshot_=monitor_.snapshot();break;
-        case MediaChanged:media_snapshot_=media_.snapshot();break;
-        case AudioChanged:view_.audio=audio_.snapshot();audio_favorites_.apply(view_.audio);break;
+        case SystemChanged:if(!monitor_module_.running())return 0;system_snapshot_=monitor_.snapshot();break;
+        case MediaChanged:if(!media_module_.running())return 0;media_snapshot_=media_.snapshot();break;
+        case AudioChanged:if(!audio_module_.running())return 0;view_.audio=audio_.snapshot();audio_favorites_.apply(view_.audio);break;
         case AppsChanged:view_.applications=apps_.snapshot();break;
       }
       if(wparam==SystemChanged||wparam==AudioChanged)smart_events();
@@ -595,10 +612,14 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
   case WM_POWERBROADCAST:
     if(wparam==PBT_APMSUSPEND){
       notification_module_.Suspend();
+      media_module_.Suspend();audio_module_.Suspend();monitor_module_.Suspend();
+      update_media_animation();
       windows_notice_queue_.clear();
       clear_windows_notice();
     }else if(wparam==PBT_APMRESUMEAUTOMATIC){
       monitor_.devices_changed();notification_module_.Resume();
+      monitor_module_.Resume();media_module_.Resume();audio_module_.Resume();
+      sync_services();
       position();check_fullscreen();render();
     }
     return TRUE;
@@ -723,6 +744,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     return 0;
   case WM_DESTROY:
     notification_module_.Dispose();
+    media_module_.Dispose();audio_module_.Dispose();monitor_module_.Dispose();
     utilities_.close();UnregisterHotKey(window_,2);
     task_entry_.close();
     reminder_window_.close();google_calendar_.stop();
@@ -1022,9 +1044,11 @@ void IslandWindow::show_menu(POINT point) {
   }
   AppendMenuW(menu, MF_STRING | (config_.hover_expand ? MF_CHECKED : 0), CmdHover, strings::msg_expand_on_hover_alt());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  if(media_module_.running()){
   AppendMenuW(menu,MF_STRING,CmdPlayer,strings::msg_next_player_automatic());
   AppendMenuW(menu, MF_STRING, CmdPrev, strings::msg_previous_track()); AppendMenuW(menu, MF_STRING, CmdPlay, strings::msg_play_pause()); AppendMenuW(menu, MF_STRING, CmdNext, strings::msg_next_track());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  }
   AppendMenuW(menu, MF_STRING | (config_.clipboard_history ? MF_CHECKED : 0), CmdClipboard, config_.save_pinned_text?strings::msg_clipboard_history_encrypted_text_pins():strings::msg_clipboard_history_memory_only());
   AppendMenuW(menu, MF_STRING | (config_.start_with_windows ? MF_CHECKED : 0), CmdStartup, strings::msg_run_at_sign_in_alt());
   AppendMenuW(menu, MF_STRING | (view_.files.empty() ? MF_GRAYED : 0), CmdClearFiles, strings::msg_clear_shelf());
@@ -1119,7 +1143,21 @@ void IslandWindow::save_pins(){
   }
   vault_enabled_=config_.save_pinned_text;
 }
+void IslandWindow::sync_services(){
+  auto apply=[](Module& module,bool enabled){
+    if(enabled)module.Start();
+    else module.Stop();
+  };
+  apply(monitor_module_,config_.monitor_enabled);
+  apply(media_module_,config_.media_enabled);
+  apply(audio_module_,config_.audio_enabled);
+  view_.monitor_enabled=monitor_module_.running();
+  view_.media_enabled=media_module_.running();
+  view_.audio_enabled=audio_module_.running();
+  update_media_animation();
+}
 void IslandWindow::apply_settings() {
+  sync_services();
   if(vault_enabled_!=config_.save_pinned_text)save_pins();
   update_theme();
   if(config_.windows_notifications)notification_module_.Start();

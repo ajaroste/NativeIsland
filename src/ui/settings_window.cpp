@@ -58,8 +58,8 @@ void SettingsWindow::populate() {
     if(group>=0)page_controls_.push_back({c,group});
     return c;
   };
-  const wchar_t* pages[]{strings::msg_appearance(),strings::msg_behavior(),strings::msg_clipboard(),strings::msg_google_calendar(),strings::msg_notifications(),L"Google Tasks",strings::msg_widgets()};
-  for(int i=0;i<7;++i)control(L"BUTTON",pages[i],BS_OWNERDRAW|WS_TABSTOP,280+i,20,116+i*54,158,44);
+  const wchar_t* pages[]{strings::msg_appearance(),strings::msg_behavior(),strings::msg_clipboard(),strings::msg_google_calendar(),strings::msg_notifications(),L"Google Tasks",strings::msg_widgets(),strings::modules()};
+  for(int i=0;i<8;++i)control(L"BUTTON",pages[i],BS_OWNERDRAW|WS_TABSTOP,280+i,20,116+i*54,158,44);
   control(L"STATIC",strings::msg_changes_apply_immediately(),0,0,212,562,280,25);
   control(L"BUTTON",strings::msg_reset(),BS_PUSHBUTTON|WS_TABSTOP,Reset,500,554,88,36);
   control(L"BUTTON",strings::msg_ok(),BS_PUSHBUTTON|WS_TABSTOP,Save,602,554,120,36);
@@ -143,12 +143,17 @@ void SettingsWindow::populate() {
   }
   control(L"STATIC",strings::msg_selecting_a_card_from_another_position_swaps_the_two_cards(),0,0,224,420,470,46);
   control(L"BUTTON",strings::msg_glass_highlight_and_translucent_background(),BS_AUTOCHECKBOX|WS_TABSTOP,324,224,475,470,28);
+  group=7;
+  control(L"BUTTON",strings::msg_media(),BS_AUTOCHECKBOX|WS_TABSTOP,330,224,170,466,34);
+  control(L"BUTTON",strings::msg_volume_mixer(),BS_AUTOCHECKBOX|WS_TABSTOP,331,224,220,466,34);
+  control(L"BUTTON",strings::msg_system_monitor(),BS_AUTOCHECKBOX|WS_TABSTOP,332,224,270,466,34);
+  control(L"STATIC",strings::module_help(),0,0,224,330,466,96);
   select_page(page_);
 }
 void SettingsWindow::select_page(int page){
-  page_=std::clamp(page,0,6);
+  page_=std::clamp(page,0,7);
   for(auto& item:page_controls_){if(!IsWindow(item.window))continue;ShowWindow(item.window,item.page==page_?SW_SHOW:SW_HIDE);}
-  for(int i=0;i<7;++i)InvalidateRect(GetDlgItem(window_,280+i),nullptr,TRUE);
+  for(int i=0;i<8;++i)InvalidateRect(GetDlgItem(window_,280+i),nullptr,TRUE);
   InvalidateRect(window_,nullptr,TRUE);
 }
 void SettingsWindow::paint(HDC dc){
@@ -159,11 +164,12 @@ void SettingsWindow::paint(HDC dc){
   auto text=[&](const wchar_t* value,int x,int y,int w,int h,HFONT font,COLORREF color){auto old=SelectObject(dc,font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,color);RECT r{scale(x),scale(y),scale(x+w),scale(y+h)};DrawTextW(dc,value,-1,&r,DT_LEFT|DT_VCENTER|DT_SINGLELINE);SelectObject(dc,old);};
   text(L"NativeIsland",24,18,400,34,heading_font_,RGB(242,245,250));
   text(strings::msg_customize_your_island(),24,56,500,26,font_,RGB(147,160,181));
-  const wchar_t* names[]{strings::msg_theme_and_appearance(),strings::msg_behavior_and_position(),strings::msg_clipboard_and_privacy(),strings::msg_google_calendar(),strings::msg_windows_notifications(),strings::msg_google_tasks_to_do(),strings::msg_system_widgets()};
+  const wchar_t* names[]{strings::msg_theme_and_appearance(),strings::msg_behavior_and_position(),strings::msg_clipboard_and_privacy(),strings::msg_google_calendar(),strings::msg_windows_notifications(),strings::msg_google_tasks_to_do(),strings::msg_system_widgets(),strings::modules()};
   text(names[page_],224,116,470,30,font_,RGB(236,240,248));
 }
 void SettingsWindow::refresh() {
   auto check=[&](int id,bool value){SendDlgItemMessageW(window_,id,BM_SETCHECK,value?BST_CHECKED:BST_UNCHECKED,0);};
+  check(330,config_->media_enabled);check(331,config_->audio_enabled);check(332,config_->monitor_enabled);
   check(325,config_->save_pinned_text);
   EnableWindow(GetDlgItem(window_,325),config_->clipboard_history&&!config_->expire_pinned_clips);
   check(324,config_->glass);
@@ -236,14 +242,14 @@ LRESULT SettingsWindow::handle(UINT msg,WPARAM wp,LPARAM lp) {
     int i=static_cast<int>(d->CtlID)-ThemeBase;
     if(i<0||i>=6){
       auto t=theme_for(config_->theme_index,config_->custom_accent);auto rgb=[](unsigned color){return RGB((color>>16)&255,(color>>8)&255,color&255);};
-      bool selected=d->CtlID>=280&&d->CtlID<=286&&static_cast<int>(d->CtlID)-280==page_;
+      bool selected=d->CtlID>=280&&d->CtlID<=287&&static_cast<int>(d->CtlID)-280==page_;
       bool primary=d->CtlID==Save;COLORREF fill=primary?rgb(t.accent):selected?RGB(36,47,62):RGB(32,38,49);
       if(d->itemState&ODS_SELECTED)fill=RGB(48,57,72);
       bool focused=(d->itemState&ODS_FOCUS)&&!(d->itemState&ODS_NOFOCUSRECT);
       auto brush=CreateSolidBrush(fill);auto pen=CreatePen(PS_SOLID,focused?2:1,selected||focused?rgb(t.accent):RGB(49,58,71));auto oldbrush=SelectObject(d->hDC,brush);auto oldpen=SelectObject(d->hDC,pen);
       RoundRect(d->hDC,d->rcItem.left,d->rcItem.top,d->rcItem.right,d->rcItem.bottom,MulDiv(12,dpi_,96),MulDiv(12,dpi_,96));SelectObject(d->hDC,oldbrush);SelectObject(d->hDC,oldpen);DeleteObject(brush);DeleteObject(pen);
       unsigned luminance=((t.accent>>16)&255)*299+((t.accent>>8)&255)*587+(t.accent&255)*114;
-      wchar_t label[256]{};GetWindowTextW(d->hwndItem,label,256);RECT r=d->rcItem;r.left+=MulDiv(12,dpi_,96);SetBkMode(d->hDC,TRANSPARENT);SetTextColor(d->hDC,d->itemState&ODS_DISABLED?RGB(107,119,139):primary?(luminance>150000?RGB(12,19,28):RGB(255,255,255)):selected?rgb(t.accent):RGB(225,232,241));auto oldfont=SelectObject(d->hDC,font_);DrawTextW(d->hDC,label,-1,&r,DT_VCENTER|DT_SINGLELINE|(d->CtlID>=280&&d->CtlID<=286?DT_LEFT:DT_CENTER));SelectObject(d->hDC,oldfont);
+      wchar_t label[256]{};GetWindowTextW(d->hwndItem,label,256);RECT r=d->rcItem;r.left+=MulDiv(12,dpi_,96);SetBkMode(d->hDC,TRANSPARENT);SetTextColor(d->hDC,d->itemState&ODS_DISABLED?RGB(107,119,139):primary?(luminance>150000?RGB(12,19,28):RGB(255,255,255)):selected?rgb(t.accent):RGB(225,232,241));auto oldfont=SelectObject(d->hDC,font_);DrawTextW(d->hDC,label,-1,&r,DT_VCENTER|DT_SINGLELINE|(d->CtlID>=280&&d->CtlID<=287?DT_LEFT:DT_CENTER));SelectObject(d->hDC,oldfont);
       return TRUE;
     }
     auto t=themes[i];auto rgb=[](unsigned c){return RGB((c>>16)&255,(c>>8)&255,c&255);};
@@ -263,7 +269,7 @@ LRESULT SettingsWindow::handle(UINT msg,WPARAM wp,LPARAM lp) {
   case WM_COMMAND: {
     int id=LOWORD(wp);
     if(id==IDOK)id=Save;if(id==IDCANCEL){close();return 0;}
-    if(id>=280&&id<=286){if(HIWORD(wp)==BN_CLICKED){for(auto& item:page_controls_)SendMessageW(item.window,CB_SHOWDROPDOWN,FALSE,0);select_page(id-280);SetFocus(GetDlgItem(window_,id));}return 0;}
+    if(id>=280&&id<=287){if(HIWORD(wp)==BN_CLICKED){for(auto& item:page_controls_)SendMessageW(item.window,CB_SHOWDROPDOWN,FALSE,0);select_page(id-280);SetFocus(GetDlgItem(window_,id));}return 0;}
     if(id==301||id==302||id==305){if(HIWORD(wp)!=BN_CLICKED||!google_)return 0;if(id==301)google_->enable_tasks();if(id==305)google_->refresh();if(id==302){wchar_t path[32768]{};OPENFILENAMEW dialog{sizeof(dialog)};dialog.hwndOwner=window_;dialog.lpstrFilter=L"Google OAuth Desktop JSON\0*.json\0";dialog.lpstrFile=path;dialog.nMaxFile=32768;dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;if(GetOpenFileNameW(&dialog))google_->connect(path,true);}return 0;}
     if(id==304){if(HIWORD(wp)==CBN_SELCHANGE&&google_){auto selection=SendDlgItemMessageW(window_,304,CB_GETCURSEL,0,0);if(selection>=0&&static_cast<size_t>(selection)<task_lists_.size())google_->select_task_list(task_lists_[selection].id);}return 0;}
     if(id==297){if(HIWORD(wp)==BN_CLICKED&&notifications_)notifications_->request_access();return 0;}
@@ -311,6 +317,9 @@ LRESULT SettingsWindow::handle(UINT msg,WPARAM wp,LPARAM lp) {
     if(id==260)config_->smart_notifications=checked(260);if(id==261)config_->reduced_motion=checked(261);if(id==263)config_->expire_pinned_clips=checked(263);
     if(id==Startup){bool enabled=checked(Startup);if(set_startup(enabled))config_->start_with_windows=enabled;else MessageBoxW(window_,L"Windows başlangıç kaydı güncellenemedi. Önceki ayar korundu.",L"NativeIsland",MB_OK|MB_ICONERROR);}
     if(id==PinClick)config_->pin_on_click=checked(PinClick);
+    if(id==330)config_->media_enabled=checked(330);
+    if(id==331)config_->audio_enabled=checked(331);
+    if(id==332)config_->monitor_enabled=checked(332);
     if(id==325)config_->save_pinned_text=checked(325)&&config_->clipboard_history;
     if(config_->expire_pinned_clips)config_->save_pinned_text=false;
     if(id==324)config_->glass=checked(324);

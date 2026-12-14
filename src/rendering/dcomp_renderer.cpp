@@ -1,4 +1,5 @@
 #include "rendering/dcomp_renderer.hpp"
+#include "ui/strings.hpp"
 #include <shlwapi.h>
 #include <format>
 #include <algorithm>
@@ -165,7 +166,12 @@ void DCompRenderer::draw_page(float width,const SystemSnapshot& system,const Med
   auto layer=D2D1::LayerParameters1();
   layer.opacity=view_->page_opacity;
   context_->PushLayer(layer,nullptr);
-  switch(view_->page){
+  const bool disabled=(view_->page==Page::widgets&&!view_->monitor_enabled)||
+    (view_->page==Page::media&&!view_->media_enabled)||(view_->page==Page::sound&&!view_->audio_enabled);
+  if(disabled){
+    draw_text(std::wstring(strings::modules())+L" · "+strings::msg_off(),
+      D2D1::RectF(20,100,width-20,170),14,D2D1::ColorF(view_->theme.secondary),DWRITE_TEXT_ALIGNMENT_CENTER);
+  }else switch(view_->page){
     case Page::widgets:widgets(system,width);break;
     case Page::media:media_page(media,width);break;
     case Page::sound:audio_controls(width);break;
@@ -211,6 +217,7 @@ HRESULT DCompRenderer::render(const SystemSnapshot& system,const MediaSnapshot& 
   {
   FrameSection draw(&FrameTimings::draw);
   if(cached_accent_!=view.theme.accent||cached_background_!=view.theme.background){icons_.clear();cached_accent_=view.theme.accent;cached_background_=view.theme.background;}
+  if(!view.media_enabled){artwork_.reset();artwork_version_=0;}
   view_=&view;hits_.clear();
   const float w=width_*96.f/dpi_-2*shadow_padding,h=height_*96.f/dpi_-2*shadow_padding,progress=std::clamp(view.expansion,0.f,1.f);
   const float content_width=std::max(w,view.content_width);
@@ -275,7 +282,7 @@ HRESULT DCompRenderer::render(const SystemSnapshot& system,const MediaSnapshot& 
   if(alpha>0&&view.notice.empty()) {
     box(D2D1::RectF(13,7,36,30),12,view.theme.accent_soft,alpha);
     icon(!view.pending_today_reminders.empty()?Icon::bell:media.available?Icon::music:Icon::cpu,17,11,15,view.theme.accent);
-    const auto label=!view.pending_today_reminders.empty()?std::format(L"Bugün {} · {}",view.pending_today_reminders.size(),view.pending_today_reminders.front().title):media.available?media.title:system.ready?std::format(L"CPU {:.0f}%  |  RAM {:.0f}%",system.cpu_percent,system.ram_total?100.0*system.ram_used/system.ram_total:0):L"Sistem ölçülüyor…";
+    const auto label=!view.pending_today_reminders.empty()?std::format(L"Bugün {} · {}",view.pending_today_reminders.size(),view.pending_today_reminders.front().title):media.available?media.title:!view.monitor_enabled?L"NativeIsland":system.ready?std::format(L"CPU {:.0f}%  |  RAM {:.0f}%",system.cpu_percent,system.ram_total?100.0*system.ram_used/system.ram_total:0):L"Sistem ölçülüyor…";
     draw_text(label,D2D1::RectF(45,0,w-(system.bluetooth_audio.empty()?31.f:51.f),37),11,D2D1::ColorF(view.theme.text,alpha));
     if(!system.bluetooth_audio.empty())icon(Icon::bluetooth,w-49,12,13,view.theme.accent);
     if(media.available)for(int i=0;i<3;++i) {

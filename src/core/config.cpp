@@ -111,6 +111,9 @@ Config Config::parse(const std::string& input) {
   c.hover_expand = boolean(json, "hoverExpand", c.hover_expand);
   c.clipboard_history = boolean(json, "clipboardHistory", c.clipboard_history);
   c.start_with_windows = boolean(json, "startWithWindows", c.start_with_windows);
+  c.media_enabled = boolean(json, "mediaEnabled", c.media_enabled);
+  c.audio_enabled = boolean(json, "audioEnabled", c.audio_enabled);
+  c.monitor_enabled = boolean(json, "monitorEnabled", c.monitor_enabled);
   c.glass = boolean(json, "glass", c.glass);
   c.reduced_motion = boolean(json, "reducedMotion", c.reduced_motion);
   c.smart_notifications=boolean(json,"smartNotifications",true);
@@ -183,6 +186,9 @@ bool Config::save() const {
       << "  \"hoverExpand\": " << (hover_expand ? "true" : "false") << ",\n"
       << "  \"clipboardHistory\": " << (clipboard_history ? "true" : "false") << ",\n"
       << "  \"startWithWindows\": " << (start_with_windows ? "true" : "false") << ",\n"
+      << "  \"mediaEnabled\": " << (media_enabled ? "true" : "false") << ",\n"
+      << "  \"audioEnabled\": " << (audio_enabled ? "true" : "false") << ",\n"
+      << "  \"monitorEnabled\": " << (monitor_enabled ? "true" : "false") << ",\n"
       << "  \"glass\": " << (glass ? "true" : "false") << ",\n"
       << "  \"reducedMotion\": " << (reduced_motion ? "true" : "false") << ",\n"
       << "  \"smartNotifications\": " << (smart_notifications ? "true" : "false") << ",\n"

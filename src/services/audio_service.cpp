@@ -52,7 +52,7 @@ std::wstring session_name(IAudioSessionControl2* control,std::wstring& app_key){
 }
 }
 void AudioService::start(std::function<void()> callback){changed_=std::move(callback);worker_=std::jthread([this](std::stop_token stop){guarded_service("audio-worker-exception",[&]{run(stop);});});}
-void AudioService::stop(){if(worker_.joinable()){worker_.request_stop();cv_.notify_all();worker_.join();}}
+void AudioService::stop(){if(worker_.joinable()){worker_.request_stop();cv_.notify_all();worker_.join();std::scoped_lock lock(mutex_);commands_.clear();snapshot_={};}}
 AudioSnapshot AudioService::snapshot()const{std::scoped_lock lock(mutex_);return snapshot_;}
 void AudioService::queue(Command command){std::scoped_lock lock(mutex_);if(command.type==0&&!commands_.empty()&&commands_.back().type==0)commands_.back()=std::move(command);else commands_.push_back(std::move(command));cv_.notify_one();}
 void AudioService::volume(float value){queue({0,std::clamp(value,0.f,1.f),{}});}

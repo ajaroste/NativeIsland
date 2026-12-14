@@ -226,4 +226,6 @@ inline const wchar_t* msg_cancel(){return english()?L"Cancel":L"İptal";}
 inline const wchar_t* msg_add(){return english()?L"Add":L"Ekle";}
 inline const wchar_t* msg_import_ics(){return english()?L"Import ICS…":L"ICS al…";}
 inline const wchar_t* msg_example_drink_water_in_10_min(){return english()?L"Example: drink water in 10 min":L"Örnek: 10 dakika sonra su iç";}
+inline const wchar_t* modules(){return english()?L"Modules":L"Modüller";}
+inline const wchar_t* module_help(){return english()?L"Disabling a service stops its worker. Related controls and notifications become unavailable.":L"Bir servisi kapatmak iş parçacığını durdurur. İlgili denetimler ve bildirimler kullanılamaz.";}
 }

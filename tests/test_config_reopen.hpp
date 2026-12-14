@@ -14,10 +14,11 @@ inline int config_reopen_tests(){
   if(!SetEnvironmentVariableW(L"LOCALAPPDATA",directory.c_str()))return 54;
   if(!parsed.save())return 55;
   auto loaded=ni::Config::load();if(loaded.horizontal_percent!=88||loaded.last_page!=4||!loaded.hover_expand)return 56;
+  loaded.audio_enabled=false;loaded.monitor_enabled=false;
   loaded.widgets.assign(0,4);loaded.widgets.assign(1,0);
   loaded.utility_shortcut=3;loaded.theme_index=5;loaded.reminder_morning_hour=10;
   if(!loaded.save())return 57;
-  auto reopened=ni::Config::load();if(reopened.widgets.slots!=std::array<int,4>{4,0,3,1}||reopened.utility_shortcut!=3||reopened.theme_index!=5||reopened.horizontal_percent!=88||reopened.reminder_morning_hour!=10)return 58;
+  auto reopened=ni::Config::load();if(reopened.audio_enabled||reopened.monitor_enabled||!reopened.media_enabled||reopened.widgets.slots!=std::array<int,4>{4,0,3,1}||reopened.utility_shortcut!=3||reopened.theme_index!=5||reopened.horizontal_percent!=88||reopened.reminder_morning_hour!=10)return 58;
   std::ifstream saved(ni::Config::path(),std::ios::binary);std::string text{std::istreambuf_iterator<char>(saved),{}};
   if(text.size()<700)return 59;
   for(auto invalid:{"{\"theme\":4,}","{\"theme\":04}","{\"theme\":4}garbage","{\"theme\":truex}","{\"theme\":4,\"theme\":5}","{\"theme\":4.0}"})if(ni::Config::parse(invalid).theme_index!=0)return 60;

@@ -135,6 +135,8 @@ private:
   bool waves_running_{};
   int planned_height_{},planned_width_{};
   std::chrono::steady_clock::time_point wave_start_{},wave_frame_{};
+  Module monitor_module_,media_module_,audio_module_;
+  void sync_services();
   int pressed_hit_{-1};
   std::chrono::steady_clock::time_point page_transition_{};
 };
