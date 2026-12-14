@@ -1,4 +1,5 @@
 #pragma once
+#include "services/clipboard_privacy.hpp"
 #include "core/com_ptr.hpp"
 #include <windows.h>
 #include <wincodec.h>
@@ -61,9 +62,9 @@ inline bool history_allowed() {
   GlobalUnlock(data);
   return permitted;
 }
-inline ClipboardEntry read_clipboard(HWND owner) {
+inline ClipboardEntry read_clipboard(HWND owner,const std::vector<std::wstring>& blocked={}) {
   ClipboardEntry entry;entry.id=GetClipboardSequenceNumber();if(!OpenClipboard(owner))return entry;
-  if(!history_allowed()){CloseClipboard();return {};}
+  if(!history_allowed()||!clipboard_source_allowed(blocked)){CloseClipboard();return {};}
   UINT format=IsClipboardFormatAvailable(CF_DIBV5)?CF_DIBV5:CF_DIB;
   if(HANDLE data=GetClipboardData(format)) {
     size_t size=GlobalSize(data);if(size&&size<=8*1024*1024){if(void* buffer=GlobalLock(data)){entry.dib.assign(static_cast<unsigned char*>(buffer),static_cast<unsigned char*>(buffer)+size);GlobalUnlock(data);}}

@@ -106,6 +106,8 @@ private:
   SearchWindow search_;
   UtilityWindow utilities_;
   FilePreview preview_;
+  std::vector<std::wstring> blocked_sources_;
+  void load_clipboard_exclusions();
   void bind_utilities();
   bool utility_hotkey_{};
   void open_utilities();

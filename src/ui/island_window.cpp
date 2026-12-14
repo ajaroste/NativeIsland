@@ -70,7 +70,7 @@ bool IslandWindow::create(bool verification,bool logon) {
   add_tray();
   if(!verification&&config_.hotkey_key&&!RegisterHotKey(window_,1,config_.hotkey_modifiers|MOD_NOREPEAT,config_.hotkey_key))MessageBoxW(window_,L"Gizleme kısayolu başka bir uygulama tarafından kullanılıyor. Ayarlardan farklı bir kısayol seçin.",L"NativeIsland",MB_OK|MB_ICONWARNING);
   if(!verification)bind_utilities();
-  if (config_.clipboard_history&&!verification) AddClipboardFormatListener(window_);
+  if(config_.clipboard_history&&!verification){load_clipboard_exclusions();if(config_.clipboard_history)AddClipboardFormatListener(window_);}
   if(!verification)reminders_.load();
   update_theme();
   update_reminder_view();
@@ -645,7 +645,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
       break;
     case CmdClipboard:
       config_.clipboard_history = !config_.clipboard_history;
-      if (config_.clipboard_history) AddClipboardFormatListener(window_); else { RemoveClipboardFormatListener(window_); clipboard_.clear();++clipboard_revision_;view_.clipboard_query.clear();search_.close(); }
+      if(config_.clipboard_history){load_clipboard_exclusions();if(config_.clipboard_history)AddClipboardFormatListener(window_);}else { RemoveClipboardFormatListener(window_); clipboard_.clear();++clipboard_revision_;view_.clipboard_query.clear();search_.close(); }
       config_writer_.enqueue(config_); render(); break;
     case CmdStartup: config_.start_with_windows = !config_.start_with_windows; if (!set_startup(config_.start_with_windows)) config_.start_with_windows = !config_.start_with_windows; config_writer_.enqueue(config_); break;
     case CmdClearFiles: view_.files.clear();resize_for_content();render(); break;
@@ -985,9 +985,34 @@ void IslandWindow::apply_settings() {
   render();
 }
 
+void IslandWindow::load_clipboard_exclusions(){
+  blocked_sources_.clear();
+  try{
+    auto path=Config::path().parent_path()/L"clipboard-exclude.txt";
+    if(!std::filesystem::exists(path))return;
+    if(std::filesystem::file_size(path)>32768)throw std::runtime_error("limit");
+    std::ifstream file(path,std::ios::binary);
+    std::string line;
+    while(std::getline(file,line)){
+      if(line.starts_with("\xef\xbb\xbf"))line.erase(0,3);
+      if(line.ends_with('\r'))line.pop_back();
+      if(line.empty())continue;
+      std::wstring value(260,L'\0');
+      int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,line.data(),int(line.size()),value.data(),260);
+      if(!n||line.find('\0')!=line.npos||line.find_first_of("/\\")!=line.npos)
+        throw std::runtime_error("invalid");
+      value.resize(n);
+      blocked_sources_.push_back(std::move(value));
+    }
+    if(!file.eof())throw std::runtime_error("read");
+  }catch(...){
+    config_.clipboard_history=false;
+    MessageBoxW(window_,L"clipboard-exclude.txt okunamadı. Pano geçmişi kapatıldı.",L"NativeIsland",MB_ICONWARNING);
+  }
+}
 void IslandWindow::update_clipboard() {
-  if(!config_.clipboard_history)return;auto entry=read_clipboard(window_);
-  if((entry.image()||!entry.text.empty())&&(clipboard_.empty()||!(clipboard_.back()==entry))){clipboard_.push_back(std::move(entry));++clipboard_revision_;
+  if(!config_.clipboard_history)return;
+  if(remember_clip(clipboard_,read_clipboard(window_,blocked_sources_))){++clipboard_revision_;
     auto bytes=[&]{size_t total=0;for(auto& clip:clipboard_)total+=clip.dib.size()+clip.pixels.size()+clip.text.size()*sizeof(wchar_t);return total;};
     while(clipboard_.size()>100||bytes()>64*1024*1024){auto old=std::find_if(clipboard_.begin(),clipboard_.end(),[](auto& clip){return !clip.pinned;});if(old==clipboard_.end())break;clipboard_.erase(old);}}
   resize_for_content();render();

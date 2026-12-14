@@ -69,6 +69,15 @@ int main(int argc,char** argv) {
     if(!ni::expire_clipboard(clips,90000,1,false)||clips.size()!=2||!clips[0].pinned)return 28;
     if(!ni::expire_clipboard(clips,90000,1,true)||clips.size()!=1)return 29;
     if(ni::expire_clipboard(clips,999999,0,true))return 30;}
+  {
+    if(!ni::excluded_source(L"C:/Apps/Private.EXE",{L"private.exe"})||
+        ni::excluded_source(L"other.exe",{L"private.exe"})||
+        !ni::excluded_source(L"",{L"private.exe"}))return 97;
+    std::vector<ni::ClipboardEntry> clips(2);
+    clips[0].text=L"one";clips[0].pinned=true;clips[1].text=L"two";
+    ni::ClipboardEntry again;again.text=L"one";
+    if(!ni::remember_clip(clips,again)||clips.size()!=2||!clips.back().pinned)return 98;
+  }
   if(ni::page_height(ni::Page::files,32,0,false,false)>330)return 11;
   const HRESULT apartment=OleInitialize(nullptr);
   {
