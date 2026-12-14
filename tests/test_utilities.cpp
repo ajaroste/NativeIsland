@@ -1,3 +1,4 @@
+#include "core/module.hpp"
 #include "media/art_color.hpp"
 #include "animation/spring.hpp"
 #include "media/lyrics.hpp"
@@ -5,6 +6,16 @@
 #include "ui/theme.hpp"
 
 int main(){
+  ni::Module module;
+  int resources=0;
+  module.Initialize([&]{++resources;return true;},[&]{--resources;});
+  if(!module.Start()||!module.Start()||resources!=1)return 7;
+  module.Suspend();module.Suspend();
+  if(resources||!module.Resume()||resources!=1)return 8;
+  module.Stop();module.Stop();module.Dispose();
+  if(resources||module.Start())return 9;
+  module.Initialize([&]()->bool{++resources;throw 1;},[&]{--resources;});
+  if(module.Start()||resources||module.running())return 10;
   const std::uint8_t pixels[]{0,0,255,255,0,255,0,0,120,120,120,255};
   if(ni::art_color(pixels)!=0xff0000)return 6;
   ni::Lyrics lyrics(L"\ufeff[00:03.100][00:01.02]İstanbul\r\n[00:60]bad\n[00:02]\n[999999:01]bad");

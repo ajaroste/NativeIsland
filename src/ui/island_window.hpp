@@ -1,4 +1,5 @@
 #pragma once
+#include "core/module.hpp"
 #include "animation/spring.hpp"
 #include "animation/animation_manager.hpp"
 #include "core/config.hpp"
@@ -70,6 +71,7 @@ private:
   void windows_notification_events();
   void clear_windows_notice();
   WindowsNotifications windows_notifications_;
+  Module notification_module_;
   std::deque<WindowsNotice> windows_notice_queue_;
   uint32_t windows_notice_id_{};
   std::wstring windows_notice_app_id_;

@@ -83,7 +83,18 @@ bool IslandWindow::create(bool verification,bool logon) {
   audio_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,AudioChanged,0);});
   apps_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,AppsChanged,0);},!verification);
   google_calendar_.start(reminders_,[hwnd=window_]{PostMessageW(hwnd,kCalendar,0,0);},!verification);
-  if(!verification){windows_notifications_.enable(config_.windows_notifications);SetTimer(window_,kWindowsNotifications,1000,nullptr);SetTimer(window_,kReminders,30000,nullptr);PostMessageW(window_,kCalendar,0,0);}
+  if(!verification){
+    notification_module_.Initialize([this]{
+      windows_notifications_.enable(true);
+      return SetTimer(window_,kWindowsNotifications,1000,nullptr)!=0;
+    },[this]{
+      KillTimer(window_,kWindowsNotifications);
+      windows_notifications_.enable(false);
+    });
+    if(config_.windows_notifications)notification_module_.Start();
+    SetTimer(window_,kReminders,30000,nullptr);
+    PostMessageW(window_,kCalendar,0,0);
+  }
   if(verification){wchar_t executable[2048]{};GetModuleFileNameW(nullptr,executable,2048);apps_.add(executable);}
   SetTimer(window_, kFullscreen, 1000, nullptr);
   if(logon)diagnostic("logon-ui-ready");
@@ -537,7 +548,17 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     RECT dpi_client{};GetClientRect(window_,&dpi_client);
     renderer_.resize(dpi_client.right,dpi_client.bottom,static_cast<float>(dpi_));render();return 0;
   }
-  case WM_DISPLAYCHANGE: position(); return 0;
+  case WM_POWERBROADCAST:
+    if(wparam==PBT_APMSUSPEND){
+      notification_module_.Suspend();
+      windows_notice_queue_.clear();
+      clear_windows_notice();
+    }else if(wparam==PBT_APMRESUMEAUTOMATIC){
+      notification_module_.Resume();
+      position();check_fullscreen();render();
+    }
+    return TRUE;
+  case WM_DISPLAYCHANGE: position();render();return 0;
   case WM_SETTINGCHANGE: apply_settings(); return 0;
   case WM_NCHITTEST: {
     POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)}; ScreenToClient(window_, &point);
@@ -640,6 +661,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     else if (LOWORD(lparam) == WM_RBUTTONUP) { POINT p{}; GetCursorPos(&p); show_menu(p); }
     return 0;
   case WM_DESTROY:
+    notification_module_.Dispose();
     utilities_.close();UnregisterHotKey(window_,2);
     task_entry_.close();
     reminder_window_.close();google_calendar_.stop();
@@ -946,7 +968,8 @@ void IslandWindow::activate(const HitTarget& target,float x) {
 
 void IslandWindow::apply_settings() {
   update_theme();
-  if(!verification_)windows_notifications_.enable(config_.windows_notifications);
+  if(config_.windows_notifications)notification_module_.Start();
+  else notification_module_.Stop();
   if(!config_.windows_notifications){windows_notice_queue_.clear();clear_windows_notice();}
   else if(!config_.windows_notification_content)clear_windows_notice();
   if(!config_.smart_notifications){clear_windows_notice();view_.notice.clear();KillTimer(window_,kNotice);}
@@ -973,7 +996,7 @@ void IslandWindow::clear_windows_notice(){
   windows_notice_id_=0;KillTimer(window_,kNotice);
 }
 void IslandWindow::windows_notification_events(){
-  if(verification_||!config_.windows_notifications)return;
+  if(!notification_module_.running())return;
   // Never expose message content on a locked/noninteractive desktop.
   bool interactive=false;HDESK desktop=OpenInputDesktop(0,FALSE,DESKTOP_READOBJECTS);
   if(desktop){wchar_t name[128]{};DWORD bytes{};interactive=GetUserObjectInformationW(desktop,UOI_NAME,name,sizeof(name),&bytes)&&_wcsicmp(name,L"Default")==0;CloseDesktop(desktop);}
