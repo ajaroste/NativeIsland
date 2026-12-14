@@ -10,7 +10,8 @@ class FilePreview {
   std::wstring title_;
   std::jthread worker_;
 
-  void read(const std::filesystem::path& path){
+public:
+  static void read(const std::filesystem::path& path,ClipboardEntry& entry_,std::wstring& title_){
     auto attrs=GetFileAttributesW(path.c_str());
     if(attrs==INVALID_FILE_ATTRIBUTES||(attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_OFFLINE|FILE_ATTRIBUTE_REPARSE_POINT)))return;
     auto size=std::filesystem::file_size(path);
@@ -56,7 +57,7 @@ public:
       worker_=std::jthread([this,owner,path]{
         auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         if(SUCCEEDED(hr)){
-          try{read(path);}catch(...){}
+          try{read(path,entry_,title_);}catch(...){}
           CoUninitialize();
         }
         PostMessageW(owner,ready,0,0);

@@ -1,3 +1,4 @@
+#include "files/preview.hpp"
 #include "animation/spring.hpp"
 #include "core/layout.hpp"
 #include "core/config.hpp"
@@ -30,6 +31,31 @@ int main(int argc,char** argv) {
   winrt::init_apartment(winrt::apartment_type::single_threaded);
   if(int result=startup_tests())return result;
   if(int result=config_reopen_tests())return result;
+  {
+    auto dir=std::filesystem::path(NI_SOURCE_DIR)/"out"/"preview-fixtures";
+    std::filesystem::create_directories(dir);
+    ni::ClipboardEntry entry;
+    std::wstring title;
+    auto file=dir/L"ışık.txt";
+    std::ofstream(file,std::ios::binary)<<"İstanbul";
+    ni::FilePreview::read(file,entry,title);
+    if(entry.text!=L"İstanbul"||title.find(L"ışık.txt")==title.npos)return 93;
+    entry={};
+    std::ofstream(file,std::ios::binary)<<std::string(262145,'A');
+    ni::FilePreview::read(file,entry,title);
+    if(!entry.text.empty())return 94;
+    file=dir/L"bad.png";
+    std::ofstream(file,std::ios::binary)<<"invalid";
+    ni::FilePreview::read(file,entry,title);
+    if(entry.image())return 95;
+    ni::ClipboardEntry invalid;
+    BITMAPINFOHEADER header{};
+    header.biSize=40;header.biHeight=1;header.biWidth=1;header.biBitCount=8;
+    header.biClrUsed=0x40000001;
+    invalid.dib.resize(48);
+    memcpy(invalid.dib.data(),&header,40);
+    if(ni::decode_clip_image(invalid))return 96;
+  }
   if(int result=reminder_tests())return result;
   if(int result=windows_notification_tests())return result;
   if(int result=tasks_tests())return result;
