@@ -27,7 +27,11 @@ inline bool decode_clip_image(ClipboardEntry& entry) {
   DWORD offset=header.biSize;
   if(header.biSize==40&&header.biCompression==BI_BITFIELDS)offset+=12;
   if(header.biSize==40&&header.biCompression==6)offset+=16;
-  if(header.biBitCount<=8)offset+=4*(header.biClrUsed?header.biClrUsed:(1u<<header.biBitCount));
+  if(header.biBitCount<=8){
+    const DWORD colors=1u<<header.biBitCount;
+    if(header.biClrUsed>colors)return false;
+    offset+=4*(header.biClrUsed?header.biClrUsed:colors);
+  }
   if(offset>entry.dib.size())return false;
   BITMAPFILEHEADER file{};file.bfType=0x4d42;file.bfSize=static_cast<DWORD>(sizeof(file)+entry.dib.size());file.bfOffBits=sizeof(file)+offset;
   std::vector<unsigned char> bytes(file.bfSize);memcpy(bytes.data(),&file,sizeof(file));memcpy(bytes.data()+sizeof(file),entry.dib.data(),entry.dib.size());
@@ -41,8 +45,25 @@ inline bool decode_clip_image(ClipboardEntry& entry) {
   entry.pixels.resize(static_cast<size_t>(entry.width)*entry.height*4);
   if(FAILED(converter->CopyPixels(nullptr,entry.width*4,static_cast<UINT>(entry.pixels.size()),entry.pixels.data()))){entry.pixels.clear();return false;}return true;
 }
+// Call only with the clipboard open, before requesting any payload format.
+inline bool history_allowed() {
+  static const UINT exclude=RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
+  static const UINT allow=RegisterClipboardFormatW(L"CanIncludeInClipboardHistory");
+  static const UINT secret=RegisterClipboardFormatW(L"Clipboard Viewer Ignore");
+  if(!exclude||!allow||!secret||IsClipboardFormatAvailable(exclude)||
+     IsClipboardFormatAvailable(secret))return false;
+  if(!IsClipboardFormatAvailable(allow))return true;
+  HANDLE data=GetClipboardData(allow);
+  if(!data||GlobalSize(data)<sizeof(DWORD))return false;
+  auto flag=static_cast<const DWORD*>(GlobalLock(data));
+  if(!flag)return false;
+  bool permitted=*flag==1;
+  GlobalUnlock(data);
+  return permitted;
+}
 inline ClipboardEntry read_clipboard(HWND owner) {
   ClipboardEntry entry;entry.id=GetClipboardSequenceNumber();if(!OpenClipboard(owner))return entry;
+  if(!history_allowed()){CloseClipboard();return {};}
   UINT format=IsClipboardFormatAvailable(CF_DIBV5)?CF_DIBV5:CF_DIB;
   if(HANDLE data=GetClipboardData(format)) {
     size_t size=GlobalSize(data);if(size&&size<=8*1024*1024){if(void* buffer=GlobalLock(data)){entry.dib.assign(static_cast<unsigned char*>(buffer),static_cast<unsigned char*>(buffer)+size);GlobalUnlock(data);}}
