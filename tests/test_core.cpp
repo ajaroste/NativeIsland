@@ -39,6 +39,25 @@ int main(int argc,char** argv) {
     auto en=ni::weather::forecast(fixture,false);
     if(tr.find(L"Yağış 40%")==tr.npos||en.find(L"Feels like")==en.npos)return 99;
     try{ni::weather::forecast("{}",true);return 100;}catch(...){}
+    const auto dir=std::filesystem::path(NI_SOURCE_DIR)/L"out"/L"weather-fixture";
+    std::filesystem::create_directories(dir);
+    auto file=dir/L"0.cache";
+    std::ofstream(file)<<"broken";
+    int calls=0;
+    auto provider=[&](size_t,auto&,std::stop_token){++calls;return fixture;};
+    if(ni::weather::cached_forecast(dir,0,true,{},provider)!=tr||
+       ni::weather::cached_forecast(dir,0,false,{},provider)!=en||calls!=1)return 111;
+    std::ofstream(file,std::ios::binary)<<"0\n"<<fixture;
+    for(int failure:{ERROR_TIMEOUT,ERROR_ACCESS_DENIED,ERROR_NETWORK_UNREACHABLE}){
+      auto offline=[failure](size_t,auto&,std::stop_token)->std::string{
+        throw std::system_error(static_cast<int>(failure),std::system_category());
+      };
+      auto stale=ni::weather::cached_forecast(dir,0,false,{},offline);
+      if(!stale.starts_with(L"Offline")||!stale.ends_with(en))return 112;
+    }
+    std::stop_source cancel;
+    cancel.request_stop();
+    if(!ni::weather::cached_forecast(dir,0,false,cancel.get_token(),provider).empty()||calls!=1)return 113;
   }
   if(int result=startup_tests())return result;
   if(int result=config_reopen_tests())return result;

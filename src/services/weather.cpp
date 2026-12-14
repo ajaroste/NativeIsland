@@ -104,7 +104,12 @@ std::wstring forecast(const std::string& json,bool tr){
 }
 
 std::wstring load(size_t city,bool tr,std::stop_token stop){
-  auto dir=Config::path().parent_path()/L"weather";
+  return cached_forecast(Config::path().parent_path()/L"weather",city,tr,stop,fetch);
+}
+
+std::wstring cached_forecast(const std::filesystem::path& dir,size_t city,bool tr,
+                             std::stop_token stop,const Fetch& provider){
+  if(city>=cities.size()||stop.stop_requested())return {};
   std::filesystem::create_directories(dir);
   auto path=dir/(std::to_wstring(city)+L".cache");
   auto now=Clock::now();
@@ -123,7 +128,8 @@ std::wstring load(size_t city,bool tr,std::stop_token stop){
   }
   auto expiry=now+1h;
   try{
-    auto bytes=fetch(city,expiry,stop);
+    auto bytes=provider(city,expiry,stop);
+    if(stop.stop_requested())return {};
     if(!bytes.empty()){
       auto result=forecast(bytes,tr);
       auto tmp=path;tmp+=L".tmp";
