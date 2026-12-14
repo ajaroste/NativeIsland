@@ -23,7 +23,7 @@ class UtilityWindow {
 public:
   ~UtilityWindow(){close();}
   bool visible()const{return hwnd_&&IsWindowVisible(hwnd_);}
-  void close(){if(indexer_.joinable()){indexer_.request_stop();indexer_.join();}if(hwnd_)DestroyWindow(hwnd_);}
+  void close(){if(hwnd_&&dirty_)save_note();if(indexer_.joinable()){indexer_.request_stop();indexer_.join();}if(hwnd_)DestroyWindow(hwnd_);}
   void open(HINSTANCE instance,HWND owner,std::function<void()> timer_done){
     timer_done_=std::move(timer_done);
     if(hwnd_){ShowWindow(hwnd_,SW_SHOW);SetForegroundWindow(hwnd_);SetFocus(search_);return;}
@@ -49,7 +49,7 @@ public:
     return IsDialogMessageW(hwnd_,&msg)!=FALSE;
   }
 private:
-  enum : int { Favorite=100,Search=101,Results,Launch,Refresh,Note,Save,Formula,Calculate,Minutes,Start,Stop,Wifi,Bluetooth,Display,Sound,Calculator,SearchLabel,NoteLabel,MathLabel,TimerLabel,Status };
+  enum : int { Favorite=100,Search=101,Results,Launch,Refresh,Note,Save,Formula,Calculate,Minutes,Start,Stop,Wifi,Bluetooth,Display,Sound,Calculator,SearchLabel,NoteLabel,MathLabel,TimerLabel,Status,Slot,Watch,ResetWatch,WatchTime };
   static constexpr UINT indexed=WM_APP+30;
   using Entry=LauncherEntry;
   unsigned long long sequence_{};
@@ -67,7 +67,11 @@ private:
     results_=control(L"LISTBOX",L"",WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,Results,WS_EX_CLIENTEDGE);
     control(L"BUTTON",L"★ Favori (Ctrl+D)",WS_TABSTOP,Favorite);
     control(L"BUTTON",L"Aç",WS_TABSTOP,Launch);control(L"BUTTON",L"Yenile",WS_TABSTOP,Refresh);
-    control(L"STATIC",L"Yerel not · Ctrl+S ile kaydet",0,NoteLabel);
+    control(L"STATIC",L"Yerel not · Otomatik kayıt · Ctrl+S",0,NoteLabel);
+    auto slot=control(L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,Slot);
+    for(auto label:{L"Not 1",L"Not 2",L"Not 3",L"Not 4"})
+      SendMessageW(slot,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+    SendMessageW(slot,CB_SETCURSEL,0,0);
     note_=control(L"EDIT",L"",WS_TABSTOP|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,Note,WS_EX_CLIENTEDGE);
     SendMessageW(note_,EM_SETLIMITTEXT,32768,0);control(L"BUTTON",L"Notu kaydet",WS_TABSTOP,Save);
     control(L"STATIC",L"Hesap makinesi (+ - * / ve parantez)",0,MathLabel);
@@ -80,6 +84,9 @@ private:
     control(L"BUTTON",L"Wi-Fi",WS_TABSTOP,Wifi);control(L"BUTTON",L"Bluetooth",WS_TABSTOP,Bluetooth);
     control(L"BUTTON",L"Ekran",WS_TABSTOP,Display);control(L"BUTTON",L"Ses",WS_TABSTOP,Sound);
     control(L"BUTTON",L"Windows Hesap Makinesi",WS_TABSTOP,Calculator);
+    control(L"BUTTON",L"Kronometre",WS_TABSTOP,Watch);
+    control(L"BUTTON",L"Sıfırla",WS_TABSTOP,ResetWatch);
+    control(L"STATIC",L"0:00",0,WatchTime);
     status_=control(L"STATIC",L"",SS_LEFT,Status);
   }
   void layout(){
@@ -87,9 +94,10 @@ private:
     auto place=[&](int id,int x,int y,int w,int h){MoveWindow(GetDlgItem(hwnd_,id),scale(x),scale(y),scale(w),scale(h),TRUE);};
     place(SearchLabel,16,12,580,20);place(Search,16,34,440,27);place(Refresh,464,34,112,27);
     place(Results,16,67,560,114);place(Favorite,16,187,170,27);place(Launch,464,187,112,27);
-    place(NoteLabel,16,220,560,20);place(Note,16,242,560,100);place(Save,440,348,136,27);
+    place(NoteLabel,16,220,410,20);place(Slot,16,348,140,120);place(Note,16,242,560,100);place(Save,440,348,136,27);
     place(MathLabel,16,383,560,20);place(Formula,16,405,440,27);place(Calculate,464,405,112,27);
     place(TimerLabel,16,441,250,22);place(Minutes,16,465,72,27);place(Start,96,465,96,27);place(Stop,200,465,96,27);
+    place(Watch,305,465,105,27);place(ResetWatch,415,465,75,27);place(WatchTime,496,470,90,22);
     place(Wifi,16,504,75,27);place(Bluetooth,99,504,88,27);place(Display,195,504,75,27);place(Sound,278,504,75,27);place(Calculator,361,504,215,27);
     place(Status,16,539,560,42);
     RECT rect{0,0,scale(600),scale(590)};AdjustWindowRectExForDpi(&rect,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,FALSE,WS_EX_TOOLWINDOW,dpi);
@@ -180,19 +188,71 @@ private:
     if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd_,L"open",entries_[matches_[static_cast<size_t>(row)]].path.c_str(),nullptr,nullptr,SW_SHOWNORMAL))>32){entries_[matches_[static_cast<size_t>(row)]].used=++sequence_;ShowWindow(hwnd_,SW_HIDE);filter();}
     else status(L"Uygulama açılamadı.");
   }
-  std::filesystem::path note_path(){return Config::path().parent_path()/L"quick-note.utf8";}
+  int slot_{};
+  bool dirty_{},loading_{};
+  std::filesystem::path note_path(){
+    auto name=slot_?L"quick-note-"+std::to_wstring(slot_+1)+L".utf8":std::wstring(L"quick-note.utf8");
+    return Config::path().parent_path()/name;
+  }
   void load_note(){
+    loading_=true;
+    KillTimer(hwnd_,2);
+    SendMessageW(note_,EM_SETREADONLY,TRUE,0);
+    SetWindowTextW(note_,L"");
     try{
-      std::error_code ec;auto path=note_path();auto size=std::filesystem::file_size(path,ec);
-      if(ec||size>131072)return;
-      std::ifstream in(path,std::ios::binary);std::string bytes(static_cast<size_t>(size),'\0');
-      if(!in.read(bytes.data(),static_cast<std::streamsize>(size))||bytes.empty())return;
-      int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes.data(),static_cast<int>(bytes.size()),nullptr,0);
-      if(n<=0||n>32768)return;std::wstring value(static_cast<size_t>(n),L'\0');
-      if(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes.data(),static_cast<int>(bytes.size()),value.data(),n))SetWindowTextW(note_,value.c_str());
-    }catch(...){status(L"Not yüklenemedi.");}
+      auto path=note_path();
+      std::wstring value;
+      if(std::filesystem::exists(path)){
+        auto size=std::filesystem::file_size(path);
+        if(size>131072)throw std::runtime_error("limit");
+        std::ifstream in(path,std::ios::binary);
+        std::string bytes(static_cast<size_t>(size),'\0');
+        if(!in.read(bytes.data(),static_cast<std::streamsize>(size))||bytes.find('\0')!=bytes.npos)
+          throw std::runtime_error("read");
+        if(size){
+          value.resize(32768);
+          int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes.data(),int(size),value.data(),32768);
+          if(!n)throw std::runtime_error("encoding");
+          value.resize(n);
+        }
+      }
+      if(SetWindowTextW(note_,value.c_str()))SendMessageW(note_,EM_SETREADONLY,FALSE,0);
+    }catch(...){status(L"Not okunamadı. Yazma kapatıldı.");}
+    loading_=false;
+  }
+  void change_slot(){
+    if(dirty_)save_note();
+    HWND box=GetDlgItem(hwnd_,Slot);
+    auto selected=SendMessageW(box,CB_GETCURSEL,0,0);
+    if(dirty_||selected==CB_ERR){SendMessageW(box,CB_SETCURSEL,slot_,0);return;}
+    slot_=static_cast<int>(selected);
+    load_note();
+  }
+  using Clock=std::chrono::steady_clock;
+  Clock::time_point started_{};
+  Clock::duration elapsed_{};
+  bool watching_{};
+  void show_watch(){
+    auto total=elapsed_+(watching_?Clock::now()-started_:Clock::duration{});
+    auto seconds=std::chrono::duration_cast<std::chrono::seconds>(total).count();
+    auto label=std::to_wstring(seconds/60)+(seconds%60<10?L":0":L":")+std::to_wstring(seconds%60);
+    SetDlgItemTextW(hwnd_,WatchTime,label.c_str());
+  }
+  void toggle_watch(bool reset){
+    KillTimer(hwnd_,3);
+    if(watching_)elapsed_+=Clock::now()-started_;
+    if(reset)elapsed_={};
+    watching_=!reset&&!watching_;
+    if(watching_){
+      started_=Clock::now();
+      if(!SetTimer(hwnd_,3,1000,nullptr))watching_=false;
+    }
+    SetDlgItemTextW(hwnd_,Watch,watching_?L"Duraklat":L"Kronometre");
+    show_watch();
   }
   void save_note(){
+    KillTimer(hwnd_,2);
+    if(!dirty_)return;
     try{
       const auto value=get_text(note_);int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),nullptr,0,nullptr,nullptr);
       if(n<=0&&!value.empty()){status(L"Not kodlanamadı.");return;}
@@ -200,8 +260,8 @@ private:
       if(n&&!WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),bytes.data(),n,nullptr,nullptr)){status(L"Not kodlanamadı.");return;}
       auto path=note_path();std::error_code ec;std::filesystem::create_directories(path.parent_path(),ec);if(ec){status(L"Not klasörü oluşturulamadı.");return;}
       auto tmp=path;tmp+=L".tmp";std::ofstream out(tmp,std::ios::binary|std::ios::trunc);out.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));out.flush();bool ok=out.good();out.close();
-      if(!ok||!MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){status(L"Not kaydedilemedi.");return;}
-      status(L"Not yerel olarak kaydedildi.");
+      if(!ok||!out||!MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){status(L"Not kaydedilemedi.");return;}
+      dirty_=false;status(L"Not yerel olarak kaydedildi.");
     }catch(...){status(L"Not kaydedilemedi.");}
   }
   void calculate(){
@@ -231,12 +291,25 @@ private:
     case WM_CLOSE:ShowWindow(hwnd,SW_HIDE);return 0;
     case WM_DPICHANGED:{const auto* r=reinterpret_cast<const RECT*>(lp);SetWindowPos(hwnd,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);self->layout();return 0;}
     case indexed:{self->accept_index();self->indexing_=false;EnableWindow(GetDlgItem(hwnd,Refresh),TRUE);self->filter();self->status(std::to_wstring(self->entries_.size())+L" kısayol bulundu.");return 0;}
-    case WM_TIMER:if(wp==1){self->tick();return 0;}break;
+    case WM_SHOWWINDOW:
+      if(!wp)KillTimer(hwnd,3);
+      else if(self->watching_){self->show_watch();SetTimer(hwnd,3,1000,nullptr);}
+      break;
+    case WM_TIMER:
+      if(wp==2){self->save_note();return 0;}
+      if(wp==3){self->show_watch();return 0;}
+      if(wp==1){self->tick();return 0;}break;
     case WM_COMMAND:
       switch(LOWORD(wp)){
       case Search:if(HIWORD(wp)==EN_CHANGE)self->filter();break;
       case Results:if(HIWORD(wp)==LBN_DBLCLK)self->launch();break;
       case Favorite:self->favorite();break;case Launch:self->launch();break;case Refresh:self->refresh_index();break;
+      case Watch:self->toggle_watch(false);break;
+      case ResetWatch:self->toggle_watch(true);break;
+      case Slot:if(HIWORD(wp)==CBN_SELCHANGE)self->change_slot();break;
+      case Note:if(HIWORD(wp)==EN_CHANGE&&!self->loading_){
+        self->dirty_=true;SetTimer(hwnd,2,900,nullptr);
+      }break;
       case Save:self->save_note();break;case Calculate:self->calculate();break;
       case Start:self->start_timer();break;case Stop:self->running_=false;KillTimer(hwnd,1);self->status(L"Zamanlayıcı durduruldu.");break;
       case Wifi:self->settings(L"ms-settings:network-wifi");break;case Bluetooth:self->settings(L"ms-settings:bluetooth");break;
