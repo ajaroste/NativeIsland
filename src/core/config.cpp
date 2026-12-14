@@ -54,16 +54,16 @@ std::optional<Fields> flat_json(std::string_view json) {
     if(json[pos++]!=',')return std::nullopt;
   }
 }
-int integer(const std::string& json, const char* key, int fallback) {
-  auto fields=flat_json(json);if(!fields)return fallback;
+int integer(const std::optional<Fields>& fields, const char* key, int fallback) {
+  if(!fields)return fallback;
   auto found=fields->find(key);if(found==fields->end())return fallback;
   auto& token=found->second;if(token=="true"||token=="false")return fallback;
   int result{};auto [end,error]=std::from_chars(token.data(),token.data()+token.size(),result);
   if(error==std::errc::result_out_of_range)throw std::out_of_range("config integer");
   return error==std::errc{}&&end==token.data()+token.size()?result:fallback;
 }
-bool boolean(const std::string& json, const char* key, bool fallback) {
-  auto fields=flat_json(json);if(!fields)return fallback;
+bool boolean(const std::optional<Fields>& fields, const char* key, bool fallback) {
+  if(!fields)return fallback;
   auto found=fields->find(key);if(found==fields->end())return fallback;
   return found->second=="true"?true:found->second=="false"?false:fallback;
 }
@@ -83,11 +83,12 @@ Config Config::load() {
   auto json=read_file(path());if(valid_json(json))return parse(json);
   auto backup=path();backup+=L".bak";return parse(read_file(backup));
 }
-Config Config::parse(const std::string& json) {
+Config Config::parse(const std::string& input) {
   Config c;
-  if (json.empty()) return c;
+  if (input.empty()) return c;
   try {
-  if (!valid_json(json)) return c;
+  const auto json=flat_json(input);
+  if (!json) return c;
   c.collapsed_width = integer(json, "collapsedWidth", c.collapsed_width);
   c.collapsed_height = integer(json, "collapsedHeight", c.collapsed_height);
   c.expanded_width = integer(json, "expandedWidth", c.expanded_width);
@@ -137,7 +138,7 @@ Config Config::parse(const std::string& json) {
 }
 
 bool Config::save() const {
-  auto previous=read_file(path());try{if(valid_json(previous)&&integer(previous,"version",0)>3)return false;}catch(...){return false;}
+  auto previous=read_file(path());try{if(integer(flat_json(previous),"version",0)>3)return false;}catch(...){return false;}
   std::error_code ec;
   std::filesystem::create_directories(path().parent_path(), ec);
   auto temporary=path();temporary+=L".tmp";
