@@ -117,8 +117,10 @@ int IslandWindow::run() {
   MSG message{};
   for(;;){
     HANDLE frame=pending_frame();
-    DWORD ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
-    if(frame&&ready==WAIT_OBJECT_0)animate(true);
+    // A missing DXGI signal must not leave an opening or closing island stuck.
+    // Present remains nonblocking. No periodic wakeups when there is no frame.
+    DWORD ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,frame?48:INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+    if(frame&&(ready==WAIT_OBJECT_0||ready==WAIT_TIMEOUT))animate(true);
     while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
       if(message.message==WM_QUIT)return static_cast<int>(message.wParam);
       if(!settings_.translate(message)&&!reminder_window_.translate(message)&&!task_entry_.translate(message)&&!utilities_.translate(message)){TranslateMessage(&message);DispatchMessageW(&message);}
@@ -216,9 +218,9 @@ int IslandWindow::profile_hover(const std::filesystem::path& output) {
           frame_timings=&sample;
           HANDLE frame=pending_frame();
           const auto waiting=Clock::now();
-          const auto ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,10,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+          const auto ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,frame?48:10,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
           if(frame)sample.pacing+=std::chrono::duration<double,std::milli>(Clock::now()-waiting).count();
-          if(frame&&ready==WAIT_OBJECT_0)animate(true);
+          if(frame&&(ready==WAIT_OBJECT_0||ready==WAIT_TIMEOUT))animate(true);
           MSG message{};
           while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
             TranslateMessage(&message);DispatchMessageW(&message);
@@ -237,7 +239,13 @@ int IslandWindow::profile_hover(const std::filesystem::path& output) {
           last=now;sample={};measuring=animation_.active();
         }
         if(phase%2==0&&pass!=3){
-          if(state_!=State::expanded||animation_.active())return 5;
+          if(state_!=State::expanded||animation_.active()){
+            std::ofstream failure("hover-failure.txt");
+            failure<<"shape="<<shape<<" pass="<<pass<<" state="<<static_cast<int>(state_)
+                   <<" animation="<<animation_.active()<<" frame_pending="<<frame_pending_
+                   <<" width="<<width_.value()<<" height="<<height_.value();
+            return 5;
+          }
           const auto& targets=renderer_.hit_targets();
           const auto settings=std::find_if(targets.begin(),targets.end(),[](const auto& target){
             return target.action==Action::settings;
@@ -574,6 +582,8 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     animation_.cancel();KillTimer(window_,kAnimate);
     dpi_ = HIWORD(wparam);
     const bool open = expanded_;
+    if(state_==State::expanding||state_==State::collapsing)
+      state_=open?State::expanded:State::collapsed;
     width_.reset(static_cast<float>(dip_to_px(open ? config_.expanded_width : config_.collapsed_width, dpi_)));
     height_.reset(static_cast<float>(dip_to_px(open ? expanded_height() : config_.collapsed_height, dpi_)));
     if(open)width_.reset(static_cast<float>(dip_to_px(std::max(500,config_.expanded_width),dpi_)));
