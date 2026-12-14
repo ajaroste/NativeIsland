@@ -3,6 +3,8 @@
 #include "services/utility_math.hpp"
 #include <windows.h>
 #include <shellapi.h>
+#include <wrl/client.h>
+#include "services/launcher_rank.hpp"
 #include <shlobj.h>
 #include <algorithm>
 #include <chrono>
@@ -37,6 +39,7 @@ public:
   bool translate(MSG& msg){
     if(!visible()||(msg.hwnd!=hwnd_&&!IsChild(hwnd_,msg.hwnd)))return false;
     if(msg.message==WM_KEYDOWN){
+      if(msg.wParam=='D'&&(GetKeyState(VK_CONTROL)&0x8000)&&(msg.hwnd==results_||msg.hwnd==search_)){favorite();return true;}
       if(msg.wParam==VK_ESCAPE){ShowWindow(hwnd_,SW_HIDE);return true;}
       if(msg.wParam==VK_RETURN&&(msg.hwnd==search_||msg.hwnd==results_)){launch();return true;}
       if(msg.wParam==VK_RETURN&&msg.hwnd==formula_){calculate();return true;}
@@ -46,10 +49,11 @@ public:
     return IsDialogMessageW(hwnd_,&msg)!=FALSE;
   }
 private:
-  enum : int { Search=101,Results,Launch,Refresh,Note,Save,Formula,Calculate,Minutes,Start,Stop,Wifi,Bluetooth,Display,Sound,Calculator,SearchLabel,NoteLabel,MathLabel,TimerLabel,Status };
+  enum : int { Favorite=100,Search=101,Results,Launch,Refresh,Note,Save,Formula,Calculate,Minutes,Start,Stop,Wifi,Bluetooth,Display,Sound,Calculator,SearchLabel,NoteLabel,MathLabel,TimerLabel,Status };
   static constexpr UINT indexed=WM_APP+30;
-  struct Entry {std::wstring name,path;};
-  static std::wstring lower(std::wstring s){for(auto& c:s)c=static_cast<wchar_t>(std::towlower(c));return s;}
+  using Entry=LauncherEntry;
+  unsigned long long sequence_{};
+  static std::wstring lower(std::wstring s){if(!s.empty())CharLowerBuffW(s.data(),static_cast<DWORD>(s.size()));return s;}
   static std::wstring get_text(HWND h){int n=GetWindowTextLengthW(h);std::wstring s(static_cast<size_t>(n)+1,L'\0');GetWindowTextW(h,s.data(),n+1);s.resize(static_cast<size_t>(n));return s;}
   HWND control(const wchar_t* cls,const wchar_t* title,DWORD style,int id,DWORD ex=0){
     HWND h=CreateWindowExW(ex,cls,title,WS_CHILD|WS_VISIBLE|style,0,0,0,0,hwnd_,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
@@ -57,10 +61,11 @@ private:
     return h;
   }
   void create_controls(){
-    control(L"STATIC",L"Başlat menüsü uygulamaları",0,SearchLabel);
+    control(L"STATIC",L"Uygulamalar · Ctrl+D favori · Son kullanılanlar bu oturumda",0,SearchLabel);
     search_=control(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,Search,WS_EX_CLIENTEDGE);
     SendMessageW(search_,EM_SETLIMITTEXT,128,0);
     results_=control(L"LISTBOX",L"",WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,Results,WS_EX_CLIENTEDGE);
+    control(L"BUTTON",L"★ Favori (Ctrl+D)",WS_TABSTOP,Favorite);
     control(L"BUTTON",L"Aç",WS_TABSTOP,Launch);control(L"BUTTON",L"Yenile",WS_TABSTOP,Refresh);
     control(L"STATIC",L"Yerel not · Ctrl+S ile kaydet",0,NoteLabel);
     note_=control(L"EDIT",L"",WS_TABSTOP|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,Note,WS_EX_CLIENTEDGE);
@@ -81,7 +86,7 @@ private:
     const UINT dpi=GetDpiForWindow(hwnd_);auto scale=[dpi](int n){return MulDiv(n,static_cast<int>(dpi),96);};
     auto place=[&](int id,int x,int y,int w,int h){MoveWindow(GetDlgItem(hwnd_,id),scale(x),scale(y),scale(w),scale(h),TRUE);};
     place(SearchLabel,16,12,580,20);place(Search,16,34,440,27);place(Refresh,464,34,112,27);
-    place(Results,16,67,560,114);place(Launch,464,187,112,27);
+    place(Results,16,67,560,114);place(Favorite,16,187,170,27);place(Launch,464,187,112,27);
     place(NoteLabel,16,220,560,20);place(Note,16,242,560,100);place(Save,440,348,136,27);
     place(MathLabel,16,383,560,20);place(Formula,16,405,440,27);place(Calculate,464,405,112,27);
     place(TimerLabel,16,441,250,22);place(Minutes,16,465,72,27);place(Start,96,465,96,27);place(Stop,200,465,96,27);
@@ -111,7 +116,32 @@ private:
             it.increment(ec);
           }
         }
-        std::sort(found.begin(),found.end(),[](const Entry& a,const Entry& b){return lower(a.name)<lower(b.name);});
+        if(SUCCEEDED(apartment)){
+          using Microsoft::WRL::ComPtr;
+          ComPtr<IShellItem> apps;
+          ComPtr<IEnumShellItems> items;
+          if(SUCCEEDED(SHGetKnownFolderItem(FOLDERID_AppsFolder,KF_FLAG_DEFAULT,nullptr,IID_PPV_ARGS(apps.GetAddressOf()))) &&
+             SUCCEEDED(apps->BindToHandler(nullptr,BHID_EnumItems,IID_PPV_ARGS(items.GetAddressOf())))){
+            while(!stop.stop_requested() && found.size()<4096){
+              ComPtr<IShellItem> item;
+              if(items->Next(1,item.GetAddressOf(),nullptr)!=S_OK)break;
+              auto display=[&](SIGDN kind){
+                PWSTR raw=nullptr;
+                if(FAILED(item->GetDisplayName(kind,&raw))||!raw)return std::wstring{};
+                std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> guard(raw,CoTaskMemFree);
+                return std::wstring(raw);
+              };
+              auto id=display(SIGDN_PARENTRELATIVEPARSING);
+              if(id.find(L'!')==std::wstring::npos || id.find_first_of(L"/\\:")!=std::wstring::npos)continue;
+              auto name=display(SIGDN_NORMALDISPLAY);
+              if(!name.empty())found.push_back({name+L" (Store)",L"shell:AppsFolder\\"+id});
+            }
+          }
+        }
+      }catch(...){}
+      try{
+        for(auto& entry:found)entry.key=lower(entry.name);
+        std::sort(found.begin(),found.end(),[](const Entry& a,const Entry& b){return a.key<b.key;});
       }catch(...){/* Keep any usable entries already found. */}
       if(SUCCEEDED(apartment))CoUninitialize();
       if(stop.stop_requested())return;
@@ -121,16 +151,33 @@ private:
   }
   void filter(){
     SendMessageW(results_,LB_RESETCONTENT,0,0);matches_.clear();auto query=lower(get_text(search_));
-    for(size_t i=0;i<entries_.size()&&matches_.size()<100;++i){
-      if(lower(entries_[i].name).find(query)==std::wstring::npos)continue;
-      const auto row=SendMessageW(results_,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(entries_[i].name.c_str()));
+    SendMessageW(results_,WM_SETREDRAW,FALSE,0);
+    for(auto i:rank_launcher(entries_,query)){
+      auto label=(entries_[i].favorite?L"★ ":L"")+entries_[i].name;
+      const auto row=SendMessageW(results_,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));
       if(row!=LB_ERR&&row!=LB_ERRSPACE)matches_.push_back(i);
     }
+    SendMessageW(results_,WM_SETREDRAW,TRUE,0);
+    InvalidateRect(results_,nullptr,TRUE);
     if(!matches_.empty())SendMessageW(results_,LB_SETCURSEL,0,0);
+  }
+  void favorite(){
+    auto row=static_cast<size_t>(SendMessageW(results_,LB_GETCURSEL,0,0));
+    if(row>=matches_.size())return;
+    auto& entry=entries_[matches_[row]];
+    entry.favorite=!entry.favorite;
+    filter();
+  }
+  void accept_index(){
+    std::vector<Entry> next;
+    {std::scoped_lock lock(index_mutex_);next.swap(pending_);}
+    for(const auto& old:entries_)if(old.favorite||old.used)
+      for(auto& e:next)if(e.path==old.path){e.favorite=old.favorite;e.used=old.used;break;}
+    entries_.swap(next);
   }
   void launch(){
     auto row=SendMessageW(results_,LB_GETCURSEL,0,0);if(row==LB_ERR||static_cast<size_t>(row)>=matches_.size())return;
-    if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd_,L"open",entries_[matches_[static_cast<size_t>(row)]].path.c_str(),nullptr,nullptr,SW_SHOWNORMAL))>32)ShowWindow(hwnd_,SW_HIDE);
+    if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd_,L"open",entries_[matches_[static_cast<size_t>(row)]].path.c_str(),nullptr,nullptr,SW_SHOWNORMAL))>32){entries_[matches_[static_cast<size_t>(row)]].used=++sequence_;ShowWindow(hwnd_,SW_HIDE);filter();}
     else status(L"Uygulama açılamadı.");
   }
   std::filesystem::path note_path(){return Config::path().parent_path()/L"quick-note.utf8";}
@@ -183,13 +230,13 @@ private:
     case WM_CREATE:self->create_controls();return 0;
     case WM_CLOSE:ShowWindow(hwnd,SW_HIDE);return 0;
     case WM_DPICHANGED:{const auto* r=reinterpret_cast<const RECT*>(lp);SetWindowPos(hwnd,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);self->layout();return 0;}
-    case indexed:{std::scoped_lock lock(self->index_mutex_);self->entries_=std::move(self->pending_);self->indexing_=false;EnableWindow(GetDlgItem(hwnd,Refresh),TRUE);self->filter();self->status(std::to_wstring(self->entries_.size())+L" kısayol bulundu.");return 0;}
+    case indexed:{self->accept_index();self->indexing_=false;EnableWindow(GetDlgItem(hwnd,Refresh),TRUE);self->filter();self->status(std::to_wstring(self->entries_.size())+L" kısayol bulundu.");return 0;}
     case WM_TIMER:if(wp==1){self->tick();return 0;}break;
     case WM_COMMAND:
       switch(LOWORD(wp)){
       case Search:if(HIWORD(wp)==EN_CHANGE)self->filter();break;
       case Results:if(HIWORD(wp)==LBN_DBLCLK)self->launch();break;
-      case Launch:self->launch();break;case Refresh:self->refresh_index();break;
+      case Favorite:self->favorite();break;case Launch:self->launch();break;case Refresh:self->refresh_index();break;
       case Save:self->save_note();break;case Calculate:self->calculate();break;
       case Start:self->start_timer();break;case Stop:self->running_=false;KillTimer(hwnd,1);self->status(L"Zamanlayıcı durduruldu.");break;
       case Wifi:self->settings(L"ms-settings:network-wifi");break;case Bluetooth:self->settings(L"ms-settings:bluetooth");break;
