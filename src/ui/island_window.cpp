@@ -1,3 +1,4 @@
+#include "services/radio_control.hpp"
 #include "ui/island_window.hpp"
 #include "core/layout.hpp"
 #include <windowsx.h>
@@ -22,7 +23,7 @@ namespace {
 constexpr wchar_t kClassName[] = L"NativeIslandOverlay";
 constexpr UINT kTelemetry = WM_APP + 1, kTray = WM_APP + 2, kCalendar=WM_APP+3, kAnimate = 1, kFullscreen = 2, kCollapseDelay = 3, kPageFade = 4, kAutoExit=5,kWaves=6,kNotice=7,kReminders=8,kReminderDelivery=9;
 enum : WPARAM { SystemChanged, MediaChanged, AudioChanged, AppsChanged };
-enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities,CmdDesktop,CmdActive,CmdRegion };
+enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities,CmdDesktop,CmdActive,CmdRegion,CmdWifi,CmdBluetooth };
 constexpr UINT kWindowsNotifications=10;
 struct MonitorSelect { int requested{}; int non_primary{1}; HMONITOR result{}; };
 BOOL CALLBACK monitor_at_index(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
@@ -639,6 +640,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (LOWORD(wparam)) {
     case CmdHide:toggle_hidden();break;
     case CmdReminders:open_reminders();break;
+    case CmdWifi:case CmdBluetooth:change_radio(window_,LOWORD(wparam)==CmdWifi);break;
     case CmdDesktop:case CmdActive:
       KillTimer(window_,11);KillTimer(window_,12);
       if(!SetTimer(window_,LOWORD(wparam)==CmdActive?12:11,3000,nullptr))MessageBeep(MB_ICONWARNING);
@@ -895,6 +897,18 @@ void IslandWindow::show_menu(POINT point) {
   AppendMenuW(menu,MF_STRING,CmdReminders,L"Hatırlatıcı ekle…");
   constexpr const wchar_t* shortcuts[]{L"Hızlı araçlar",L"Hızlı araçlar (Ctrl+Alt+Space)",L"Hızlı araçlar (Alt+Space)",L"Hızlı araçlar (Ctrl+Shift+Space)"};
   AppendMenuW(menu,MF_STRING,CmdUtilities,(utility_hotkey_||!config_.utility_shortcut)?shortcuts[config_.utility_shortcut]:L"Hızlı araçlar (kısayol kullanılamıyor)");
+  if(auto controls=CreatePopupMenu()){
+    AppendMenuW(controls,MF_STRING,CmdWifi,L"Wi-Fi aç / kapat…");
+    AppendMenuW(controls,MF_STRING,CmdBluetooth,L"Bluetooth aç / kapat…");
+    SYSTEM_POWER_STATUS power{};
+    if(GetSystemPowerStatus(&power)){
+      auto battery=power.BatteryLifePercent<=100?std::format(L"Pil %{}",power.BatteryLifePercent):L"Pil verisi yok";
+      auto source=power.ACLineStatus==1?L"Prizde":power.ACLineStatus==0?L"Prizde değil":L"Güç kaynağı bilinmiyor";
+      auto label=battery+L" · "+source+(power.SystemStatusFlag==1?L" · Pil tasarrufu":L"");
+      AppendMenuW(controls,MF_GRAYED,0,label.c_str());
+    }
+    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(controls),L"Sistem denetimleri");
+  }
   if(auto shots=CreatePopupMenu()){
     AppendMenuW(shots,MF_STRING,CmdDesktop,L"Tüm ekranları panoya kopyala (3 sn)");
     AppendMenuW(shots,MF_STRING,CmdActive,L"Aktif pencerenin görünür alanını panoya kopyala (3 sn)");

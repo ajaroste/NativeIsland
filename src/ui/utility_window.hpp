@@ -90,7 +90,7 @@ private:
     minutes_=control(L"EDIT",L"25",WS_TABSTOP|ES_NUMBER,Minutes,WS_EX_CLIENTEDGE);
     SendMessageW(minutes_,EM_SETLIMITTEXT,3,0);
     control(L"BUTTON",L"Başlat",WS_TABSTOP,Start);control(L"BUTTON",L"Durdur",WS_TABSTOP,Stop);
-    control(L"BUTTON",L"Wi-Fi",WS_TABSTOP,Wifi);control(L"BUTTON",L"Bluetooth",WS_TABSTOP,Bluetooth);
+    control(L"BUTTON",L"Wi-Fi ayarı",WS_TABSTOP,Wifi);control(L"BUTTON",L"BT ayarı",WS_TABSTOP,Bluetooth);
     control(L"BUTTON",L"Ekran",WS_TABSTOP,Display);control(L"BUTTON",L"Ses",WS_TABSTOP,Sound);
     control(L"BUTTON",L"Windows Hesap Makinesi",WS_TABSTOP,Calculator);
     control(L"BUTTON",L"Kronometre",WS_TABSTOP,Watch);
