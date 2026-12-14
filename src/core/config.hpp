@@ -1,9 +1,11 @@
 #pragma once
+#include "core/widget_slots.hpp"
 #include <filesystem>
 #include <string>
 
 namespace ni {
 struct Config {
+  WidgetSlots widgets;
   int collapsed_width{228};
   int collapsed_height{37};
   int expanded_width{465};

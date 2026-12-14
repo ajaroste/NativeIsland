@@ -20,6 +20,7 @@ enum class Action { tab, settings, previous, play, next, seek, reveal_file, remo
                     drag_file, add_app, launch_app, remove_app, preview_clip, pin_clip,search_clips,volume,mute_output,mute_mic,select_output,sound_settings,manage_reminders,complete_reminder,reminder_day,session_volume,session_mute,add_task,complete_task,select_task_list,refresh_tasks,favorite_audio,delete_task,edit_task };
 struct HitTarget { D2D1_RECT_F rect; Action action; size_t index{}; bool enabled{true};std::wstring key; };
 struct ViewModel {
+  WidgetSlots widgets;
   AudioSnapshot audio;
   GoogleCalendarStatus google;
   int island_shape{};

@@ -51,7 +51,7 @@ void DCompRenderer::reminders_page(float w){const auto& t=view_->theme;
 void DCompRenderer::widgets(const SystemSnapshot& s,float w) {
   const auto& t=view_->theme;
   draw_text(L"Sistem izleme",D2D1::RectF(18,71,210,94),13,D2D1::ColorF(t.text));
-  draw_text(L"Canlı görünüm",D2D1::RectF(w-145,71,w-18,94),11,D2D1::ColorF(t.secondary),DWRITE_TEXT_ALIGNMENT_TRAILING);
+  draw_text(std::format(L"Açık süre · {} sa {} dk",s.uptime_seconds/3600,s.uptime_seconds/60%60),D2D1::RectF(w-230,71,w-18,94),11,D2D1::ColorF(t.secondary),DWRITE_TEXT_ALIGNMENT_TRAILING);
   double ram=s.ram_total?100.0*s.ram_used/s.ram_total:0;float cw=(w-46)/2;
   struct Card {Icon symbol;const wchar_t* name;std::wstring value,detail;double percent;};
   Card cards[]{
@@ -61,14 +61,17 @@ void DCompRenderer::widgets(const SystemSnapshot& s,float w) {
     {Icon::disk,L"Disk",s.disk_total?std::format(L"{:.0f}%",100.0*s.disk_used/s.disk_total):L"Veri yok",L"Sistem diski",s.disk_total?100.0*s.disk_used/s.disk_total:-1}
   };
   for(int i=0;i<4;++i) {
+    const int id=view_->widgets.slots[i];
+    if(id<1||id>4)continue;
+    const auto& card=cards[id-1];
     float x=18+static_cast<float>(i%2)*(cw+10),y=104+static_cast<float>(i/2)*83;
     box(D2D1::RectF(x,y,x+cw,y+73),13,t.surface);box(D2D1::RectF(x,y,x+cw,y+73),13,t.border,1,true);
-    icon(cards[i].symbol,x+12,y+12,16,t.secondary);
-    draw_text(cards[i].name,D2D1::RectF(x+35,y+8,x+90,y+30),11,D2D1::ColorF(t.secondary));
-    draw_text(cards[i].value,D2D1::RectF(x+90,y+8,x+cw-12,y+30),cards[i].percent<0?12.f:17.f,D2D1::ColorF(t.text),DWRITE_TEXT_ALIGNMENT_TRAILING);
-    draw_text(cards[i].detail,D2D1::RectF(x+12,y+30,x+cw-12,y+51),10,D2D1::ColorF(t.secondary));
+    icon(card.symbol,x+12,y+12,16,t.secondary);
+    draw_text(card.name,D2D1::RectF(x+35,y+8,x+90,y+30),11,D2D1::ColorF(t.secondary));
+    draw_text(card.value,D2D1::RectF(x+90,y+8,x+cw-12,y+30),card.percent<0?12.f:17.f,D2D1::ColorF(t.text),DWRITE_TEXT_ALIGNMENT_TRAILING);
+    draw_text(card.detail,D2D1::RectF(x+12,y+30,x+cw-12,y+51),10,D2D1::ColorF(t.secondary));
     box(D2D1::RectF(x+12,y+59,x+cw-12,y+63),2,t.border);
-    if(cards[i].percent>=0)box(D2D1::RectF(x+12,y+59,x+12+(cw-24)*static_cast<float>(std::clamp(cards[i].percent,0.,100.))/100,y+63),2,t.accent);
+    if(card.percent>=0)box(D2D1::RectF(x+12,y+59,x+12+(cw-24)*static_cast<float>(std::clamp(card.percent,0.,100.))/100,y+63),2,t.accent);
   }
   icon(Icon::network,20,286,18,t.accent);
   auto rate=[](double b){return b>=1048576?std::format(L"{:.1f} MB/s",b/1048576):std::format(L"{:.0f} KB/s",b/1024);};

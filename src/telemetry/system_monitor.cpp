@@ -109,7 +109,8 @@ void SystemMonitor::run(std::stop_token stop) {
     if(bluetooth_ticks++%10==0)bluetooth=bluetooth_audio_devices();
     value.bluetooth_audio=bluetooth;
     value.ready=true;
-    const bool detailed=visible_.load()&&detailed_.load();
+    const int details=visible_.load()?details_.load():0;
+    const bool detailed=(details&1)!=0;
     bool gpu_warmed=false;
     if(detailed&&!gpu_attempted){
       gpu_attempted=true;
@@ -137,7 +138,7 @@ void SystemMonitor::run(std::stop_token stop) {
         }
       }
     }
-    if(detailed){
+    if(details&2){
       wchar_t root[MAX_PATH]{}; const UINT root_length=GetWindowsDirectoryW(root,MAX_PATH);
       if(root_length>=3&&root_length<MAX_PATH){
         root[3]=0;

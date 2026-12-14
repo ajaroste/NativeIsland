@@ -101,6 +101,8 @@ Config Config::parse(const std::string& input) {
   }
   c.monitor_index = integer(json, "monitorIndex", c.monitor_index);
   c.horizontal_percent=std::clamp(integer(json,"horizontalPercent",50),0,100);
+  for(int i=0;i<4;++i)
+    c.widgets.assign(i,integer(json,("widget"+std::to_string(i)).c_str(),i+1));
   c.utility_shortcut=std::clamp(integer(json,"utilityShortcut",1),0,3);
   c.hotkey_key=std::clamp(integer(json,"hotkeyKey",0x49),0,255);
   c.hotkey_modifiers=integer(json,"hotkeyModifiers",3)&15;
@@ -153,6 +155,10 @@ bool Config::save() const {
       << "  \"expandedHeight\": " << expanded_height << ",\n"
       << "  \"monitorIndex\": " << monitor_index << ",\n"
       << "  \"horizontalPercent\": " << horizontal_percent << ",\n"
+      << "  \"widget0\": " << widgets.slots[0] << ",\n"
+      << "  \"widget1\": " << widgets.slots[1] << ",\n"
+      << "  \"widget2\": " << widgets.slots[2] << ",\n"
+      << "  \"widget3\": " << widgets.slots[3] << ",\n"
       << "  \"utilityShortcut\": " << utility_shortcut << ",\n"
       << "  \"hotkeyKey\": " << hotkey_key << ",\n"
       << "  \"hotkeyModifiers\": " << hotkey_modifiers << ",\n"

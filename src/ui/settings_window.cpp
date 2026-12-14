@@ -57,8 +57,8 @@ void SettingsWindow::populate() {
     if(group>=0)page_controls_.push_back({c,group});
     return c;
   };
-  const wchar_t* pages[]{L"Görünüm",L"Davranış",L"Pano",L"Google Takvim",L"Bildirimler",L"Google Tasks"};
-  for(int i=0;i<6;++i)control(L"BUTTON",pages[i],BS_OWNERDRAW|WS_TABSTOP,280+i,20,116+i*54,158,44);
+  const wchar_t* pages[]{L"Görünüm",L"Davranış",L"Pano",L"Google Takvim",L"Bildirimler",L"Google Tasks",L"Widget’lar"};
+  for(int i=0;i<7;++i)control(L"BUTTON",pages[i],BS_OWNERDRAW|WS_TABSTOP,280+i,20,116+i*54,158,44);
   control(L"STATIC",L"Değişiklikler anında uygulanır.",0,0,212,562,280,25);
   control(L"BUTTON",L"Sıfırla",BS_PUSHBUTTON|WS_TABSTOP,Reset,500,554,88,36);
   control(L"BUTTON",L"Tamam",BS_PUSHBUTTON|WS_TABSTOP,Save,602,554,120,36);
@@ -131,12 +131,21 @@ void SettingsWindow::populate() {
   control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,304,224,360,472,160);
   control(L"BUTTON",L"Şimdi eşitle",BS_PUSHBUTTON|WS_TABSTOP,305,224,412,160,34);
   control(L"STATIC",L"Google Cloud projesinde Tasks API'yi etkinleştirin.\nTasks için ek izin tarayıcıda onaylanır; Takvim salt okunur kalır.\nİzinler ve liste seçimi güncellemelerde korunur.\nBağlantı kaldırma: Google Takvim sayfası (iki servisi de ayırır).",0,0,224,458,472,72);
+  group=6;
+  const wchar_t* positions[]{L"Sol üst",L"Sağ üst",L"Sol alt",L"Sağ alt"};
+  for(int i=0;i<4;++i){
+    control(L"STATIC",positions[i],0,0,224,178+60*i,205,26);
+    auto box=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,320+i,460,170+60*i,236,174);
+    for(auto label:{L"Boş",L"CPU",L"GPU",L"RAM",L"Disk"})
+      SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+  }
+  control(L"STATIC",L"Bir kartı başka konuma taşırsanız iki kart yer değiştirir.",0,0,224,420,470,46);
   select_page(page_);
 }
 void SettingsWindow::select_page(int page){
-  page_=std::clamp(page,0,5);
+  page_=std::clamp(page,0,6);
   for(auto& item:page_controls_){if(!IsWindow(item.window))continue;ShowWindow(item.window,item.page==page_?SW_SHOW:SW_HIDE);}
-  for(int i=0;i<6;++i)InvalidateRect(GetDlgItem(window_,280+i),nullptr,TRUE);
+  for(int i=0;i<7;++i)InvalidateRect(GetDlgItem(window_,280+i),nullptr,TRUE);
   InvalidateRect(window_,nullptr,TRUE);
 }
 void SettingsWindow::paint(HDC dc){
@@ -147,7 +156,7 @@ void SettingsWindow::paint(HDC dc){
   auto text=[&](const wchar_t* value,int x,int y,int w,int h,HFONT font,COLORREF color){auto old=SelectObject(dc,font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,color);RECT r{scale(x),scale(y),scale(x+w),scale(y+h)};DrawTextW(dc,value,-1,&r,DT_LEFT|DT_VCENTER|DT_SINGLELINE);SelectObject(dc,old);};
   text(L"NativeIsland",24,18,400,34,heading_font_,RGB(242,245,250));
   text(L"Adanı kendine göre düzenle.",24,56,500,26,font_,RGB(147,160,181));
-  const wchar_t* names[]{L"Tema ve görünüm",L"Davranış ve konum",L"Pano ve gizlilik",L"Google Takvim",L"Windows bildirimleri",L"Google Tasks · Yapılacaklar"};
+  const wchar_t* names[]{L"Tema ve görünüm",L"Davranış ve konum",L"Pano ve gizlilik",L"Google Takvim",L"Windows bildirimleri",L"Google Tasks · Yapılacaklar",L"Sistem widget’ları"};
   text(names[page_],224,116,470,30,font_,RGB(236,240,248));
 }
 void SettingsWindow::refresh() {
@@ -165,6 +174,7 @@ void SettingsWindow::refresh() {
   SendDlgItemMessageW(window_,Monitor,CB_SETCURSEL,config_->monitor_index,0);
   SendDlgItemMessageW(window_,AnimationStyle,CB_SETCURSEL,config_->animation_style,0);
   SendDlgItemMessageW(window_,300,CB_SETCURSEL,config_->island_shape,0);
+  for(int i=0;i<4;++i)SendDlgItemMessageW(window_,320+i,CB_SETCURSEL,config_->widgets.slots[i],0);
   SendDlgItemMessageW(window_,310,CB_SETCURSEL,config_->utility_shortcut,0);
   WORD mods=0;if(config_->hotkey_modifiers&MOD_CONTROL)mods|=HOTKEYF_CONTROL;if(config_->hotkey_modifiers&MOD_ALT)mods|=HOTKEYF_ALT;if(config_->hotkey_modifiers&MOD_SHIFT)mods|=HOTKEYF_SHIFT;
   SendDlgItemMessageW(window_,Hotkey,HKM_SETHOTKEY,MAKEWORD(config_->hotkey_key,mods),0);check(WinKey,(config_->hotkey_modifiers&MOD_WIN)!=0);
@@ -220,14 +230,14 @@ LRESULT SettingsWindow::handle(UINT msg,WPARAM wp,LPARAM lp) {
     int i=static_cast<int>(d->CtlID)-ThemeBase;
     if(i<0||i>=6){
       auto t=theme_for(config_->theme_index,config_->custom_accent);auto rgb=[](unsigned color){return RGB((color>>16)&255,(color>>8)&255,color&255);};
-      bool selected=d->CtlID>=280&&d->CtlID<=285&&static_cast<int>(d->CtlID)-280==page_;
+      bool selected=d->CtlID>=280&&d->CtlID<=286&&static_cast<int>(d->CtlID)-280==page_;
       bool primary=d->CtlID==Save;COLORREF fill=primary?rgb(t.accent):selected?RGB(36,47,62):RGB(32,38,49);
       if(d->itemState&ODS_SELECTED)fill=RGB(48,57,72);
       bool focused=(d->itemState&ODS_FOCUS)&&!(d->itemState&ODS_NOFOCUSRECT);
       auto brush=CreateSolidBrush(fill);auto pen=CreatePen(PS_SOLID,focused?2:1,selected||focused?rgb(t.accent):RGB(49,58,71));auto oldbrush=SelectObject(d->hDC,brush);auto oldpen=SelectObject(d->hDC,pen);
       RoundRect(d->hDC,d->rcItem.left,d->rcItem.top,d->rcItem.right,d->rcItem.bottom,MulDiv(12,dpi_,96),MulDiv(12,dpi_,96));SelectObject(d->hDC,oldbrush);SelectObject(d->hDC,oldpen);DeleteObject(brush);DeleteObject(pen);
       unsigned luminance=((t.accent>>16)&255)*299+((t.accent>>8)&255)*587+(t.accent&255)*114;
-      wchar_t label[256]{};GetWindowTextW(d->hwndItem,label,256);RECT r=d->rcItem;r.left+=MulDiv(12,dpi_,96);SetBkMode(d->hDC,TRANSPARENT);SetTextColor(d->hDC,d->itemState&ODS_DISABLED?RGB(107,119,139):primary?(luminance>150000?RGB(12,19,28):RGB(255,255,255)):selected?rgb(t.accent):RGB(225,232,241));auto oldfont=SelectObject(d->hDC,font_);DrawTextW(d->hDC,label,-1,&r,DT_VCENTER|DT_SINGLELINE|(d->CtlID>=280&&d->CtlID<=285?DT_LEFT:DT_CENTER));SelectObject(d->hDC,oldfont);
+      wchar_t label[256]{};GetWindowTextW(d->hwndItem,label,256);RECT r=d->rcItem;r.left+=MulDiv(12,dpi_,96);SetBkMode(d->hDC,TRANSPARENT);SetTextColor(d->hDC,d->itemState&ODS_DISABLED?RGB(107,119,139):primary?(luminance>150000?RGB(12,19,28):RGB(255,255,255)):selected?rgb(t.accent):RGB(225,232,241));auto oldfont=SelectObject(d->hDC,font_);DrawTextW(d->hDC,label,-1,&r,DT_VCENTER|DT_SINGLELINE|(d->CtlID>=280&&d->CtlID<=286?DT_LEFT:DT_CENTER));SelectObject(d->hDC,oldfont);
       return TRUE;
     }
     auto t=themes[i];auto rgb=[](unsigned c){return RGB((c>>16)&255,(c>>8)&255,c&255);};
@@ -247,7 +257,7 @@ LRESULT SettingsWindow::handle(UINT msg,WPARAM wp,LPARAM lp) {
   case WM_COMMAND: {
     int id=LOWORD(wp);
     if(id==IDOK)id=Save;if(id==IDCANCEL){close();return 0;}
-    if(id>=280&&id<=285){if(HIWORD(wp)==BN_CLICKED){for(auto& item:page_controls_)SendMessageW(item.window,CB_SHOWDROPDOWN,FALSE,0);select_page(id-280);SetFocus(GetDlgItem(window_,id));}return 0;}
+    if(id>=280&&id<=286){if(HIWORD(wp)==BN_CLICKED){for(auto& item:page_controls_)SendMessageW(item.window,CB_SHOWDROPDOWN,FALSE,0);select_page(id-280);SetFocus(GetDlgItem(window_,id));}return 0;}
     if(id==301||id==302||id==305){if(HIWORD(wp)!=BN_CLICKED||!google_)return 0;if(id==301)google_->enable_tasks();if(id==305)google_->refresh();if(id==302){wchar_t path[32768]{};OPENFILENAMEW dialog{sizeof(dialog)};dialog.hwndOwner=window_;dialog.lpstrFilter=L"Google OAuth Desktop JSON\0*.json\0";dialog.lpstrFile=path;dialog.nMaxFile=32768;dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;if(GetOpenFileNameW(&dialog))google_->connect(path,true);}return 0;}
     if(id==304){if(HIWORD(wp)==CBN_SELCHANGE&&google_){auto selection=SendDlgItemMessageW(window_,304,CB_GETCURSEL,0,0);if(selection>=0&&static_cast<size_t>(selection)<task_lists_.size())google_->select_task_list(task_lists_[selection].id);}return 0;}
     if(id==297){if(HIWORD(wp)==BN_CLICKED&&notifications_)notifications_->request_access();return 0;}
@@ -261,6 +271,14 @@ LRESULT SettingsWindow::handle(UINT msg,WPARAM wp,LPARAM lp) {
       refresh_google();return 0;
     }
     if(id==MorningHour){if(HIWORD(wp)==CBN_SELCHANGE){auto hour=SendDlgItemMessageW(window_,id,CB_GETCURSEL,0,0);if(hour>=0&&hour<24){config_->reminder_morning_hour=static_cast<int>(hour);changed_();}}return 0;}
+    if(id>=320&&id<=323){
+      if(HIWORD(wp)==CBN_SELCHANGE){
+        config_->widgets.assign(id-320,static_cast<int>(SendDlgItemMessageW(window_,id,CB_GETCURSEL,0,0)));
+        for(int i=0;i<4;++i)SendDlgItemMessageW(window_,320+i,CB_SETCURSEL,config_->widgets.slots[i],0);
+        changed_();
+      }
+      return 0;
+    }
     if(id==310||id==AnimationStyle||id==Monitor||id==262||id==300){
       // Opening/focusing/closing a combo is not a settings change. In particular,
       // CB_SETCURSEL in refresh() during CBN_DROPDOWN immediately closes its list.
