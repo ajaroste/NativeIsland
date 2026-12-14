@@ -7,11 +7,34 @@
 #include <wincodec.h>
 #include <shlwapi.h>
 #include <chrono>
+#include <fstream>
+#include "core/config.hpp"
 #include <algorithm>
 
 namespace ni {
 using namespace winrt::Windows::Media::Control;
 using namespace winrt::Windows::Storage::Streams;
+static std::shared_ptr<const Lyrics> local_lyrics(std::wstring artist,std::wstring title){
+  try{
+    if(artist.empty()||title.empty())return {};
+    auto name=artist+L" - "+title+L".lrc";
+    if(name.size()>240||name.find_first_of(L"<>:\"/\\|?*")!=name.npos||
+       std::any_of(name.begin(),name.end(),[](wchar_t ch){return ch<32;}))return {};
+    auto file=Config::path().parent_path()/L"lyrics"/name;
+    auto size=std::filesystem::file_size(file);
+    if(!size||size>262144)return {};
+    std::ifstream in(file,std::ios::binary);
+    std::string bytes(static_cast<size_t>(size),'\0');
+    if(!in.read(bytes.data(),static_cast<std::streamsize>(size)))return {};
+    int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes.data(),int(size),nullptr,0);
+    if(!n)return {};
+    std::wstring words(n,L'\0');
+    if(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes.data(),int(size),words.data(),n))
+      return std::make_shared<Lyrics>(words);
+  }catch(...){}
+  return {};
+}
+
 using Manager=GlobalSystemMediaTransportControlsSessionManager;
 namespace {
 template<class Operation> auto completed(Operation operation,std::stop_token stop) {
@@ -93,6 +116,7 @@ void MediaService::run(std::stop_token stop) {
             auto props=completed(session.TryGetMediaPropertiesAsync(),stop);
             auto source=std::wstring(session.SourceAppUserModelId());
             if(new_session||value.title!=props.Title()||value.artist!=props.Artist()||value.source!=source) {
+              value.lyrics=local_lyrics(std::wstring(props.Artist()),std::wstring(props.Title()));
               load_art(props.Thumbnail(),value,stop);value.art_version=++art_generation;
             }
             value.title=props.Title();value.artist=props.Artist();value.source=source;value.available=true;

@@ -1,4 +1,6 @@
 #pragma once
+#include "media/lyrics.hpp"
+#include <memory>
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -10,6 +12,7 @@
 namespace ni {
 struct MediaSnapshot {
   std::wstring title,artist,source;
+  std::shared_ptr<const Lyrics> lyrics;
   bool playing{},available{},can_play{},can_previous{},can_next{},can_seek{};
   double position{},duration{};
   std::vector<std::uint8_t> art_pixels;

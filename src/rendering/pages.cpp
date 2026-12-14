@@ -103,7 +103,8 @@ void DCompRenderer::media_page(const MediaSnapshot& m,float w) {
   if(lowered.find(L"spotify")!=std::wstring::npos)source=L"Spotify";
   else if(lowered.find(L"chrome")!=std::wstring::npos)source=L"Chrome";
   else if(lowered.find(L"msedge")!=std::wstring::npos)source=L"Edge";
-  draw_text(source+(m.playing?L" · Oynatılıyor":L" · Duraklatıldı"),D2D1::RectF(106,126,w-18,148),11,D2D1::ColorF(t.accent));
+  auto words=m.lyrics?m.lyrics->at(m.position):std::wstring_view{};
+  draw_text(words.empty()?source+(m.playing?L" · Oynatılıyor":L" · Duraklatıldı"):std::wstring(words),D2D1::RectF(106,126,w-42,148),11,D2D1::ColorF(t.accent));
   for(int i=0;i<3;++i){float wave=3+static_cast<float>((std::sin(view_->wave_phase*5+i*1.7f)+1)*4);float half=1.5f+(wave-1.5f)*view_->wave_mix;box(D2D1::RectF(w-37+i*6.f,136-half,w-34+i*6.f,136+half),1.5f,t.accent);}
   button(D2D1::RectF(106,159,143,196),Icon::previous,Action::previous,0,m.can_previous);
   box(D2D1::RectF(160,159,197,196),19,t.elevated);
