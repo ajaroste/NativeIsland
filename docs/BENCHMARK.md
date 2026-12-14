@@ -23,3 +23,7 @@ Bu sayılar GitHub Actions windows-2022 x64 sanal çalıştırıcısındaki Rele
 ## Fiziksel kabul
 
 Aynı kullanıcı profili, monitör, DPI, güç planı ve özelliklerle her uygulamayı ayrı çalıştırın. Başlangıç ve ısınma aralıklarını ayırın. WPR/WPA ile CPU, GPU, RAM, özel bellek, disk ve ağ sayaçlarını, PresentMon ile sunum aralıklarını kaydedin. 60/120/144/165 Hz için tekrarlayın. Soğuk başlangıç, gerçek hover gecikmesi, aygıt kaybı, çökme ve uzun süreli eğilim ayrıca kaydedilmeli. Hedefler boşta 20–35 MB, CPU en fazla %0,5, normal kullanımda 60 MB altı, başlangıç 1 saniye ve hover 50 ms altıdır. MiB ile ondalık MB ayrımına dikkat edin.
+
+### Üçüncü örnek
+
+[de6dbff / 49377177412](https://github.com/ajaroste/NativeIsland/actions/runs/49377177412) çalıştırmasında doğrulama modu ortalama 32,684 MiB ve %0 ölçülen CPU ile çalıştı. Stres sırasında ortalama 30,131 MiB ve örneklenmiş tepe 45,754 MiB idi. 211 karede ortalama 22,837 ms, P95 31,836 ms ve P99 33,181 ms ölçüldü. Handle sayısı 492’den 487’ye indi ve 483–492 aralığında kaldı. GDI 40, USER 8–9 aralığındaydı. Önceki iki makinedeki artış bu koşuda tekrarlanmadı.

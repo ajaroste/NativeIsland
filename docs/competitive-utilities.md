@@ -31,3 +31,11 @@ Pano izleme başlangıçta kapalıdır. `%LOCALAPPDATA%\NativeIsland\clipboard-e
 Sistem denetimleri menüsündeki Wi-Fi ve Bluetooth işlemleri için Windows izni ve değişiklik onayı gerekir. Hızlı araçlardaki ayar bağlantıları yalnızca Windows ayarlarını açar. Bellek listesinden seçili uygulama penceresine onayla normal kapatma isteği gönderilir. Süre takibi başlangıçta kapalıdır. Açılırsa yalnız ön plandaki EXE adına göre yaklaşık saniye sayısı bellekte tutulur. Bir dakika kullanıcı girişi olmazsa sayım durur. Takip kapanınca sayaçlar sıfırlanır.
 
 Ekran görüntüsü menüsünde üç saniye içinde hedef pencereye geçin. Görünür dikdörtgen diğer pencereleri içerebilir. Görüntü panoya kopyalanır. PNG için yeni bir dosya seçin. Alan seçimi Windows Ekran Alıntısı Aracı'nı açar.
+
+## Odaklanma ve görüntü dönüşümü
+
+Pomodoro düğmesi dört adet 25 dakikalık çalışma turu başlatır. İlk üç mola beşer, son mola 15 dakikadır. Durdur düğmesi diziyi sonlandırır. Normal zamanlayıcı ile aynı anda çalışmaz.
+
+JPEG / BMP → PNG ile en fazla 32 görsel seçin. Önizleme boyut sınırları burada da geçerlidir. Örneğin `gezi.jpg` yanında `gezi.jpg.png` oluşturulur. Hedef varsa işlem o dosyayı atlar. İptal devam eden dosya tamamlandıktan sonra etkili olabilir. Önceden oluşturulan dosyalar kalır.
+
+Tarayıcıdaki yapay zekâ kısayolları yalnız seçtiğiniz hizmetin ana sayfasını açar. Arama, not ve pano verileri bağlantıya eklenmez.

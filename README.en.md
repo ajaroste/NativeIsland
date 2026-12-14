@@ -32,3 +32,11 @@ Use an ordinary user account. Windows notification access requires a correctly s
 * Clipboard monitoring defaults to off. To exclude apps, list one executable name per line in UTF-8 `%LOCALAPPDATA%\NativeIsland\clipboard-exclude.txt` and restart monitoring. The owner can be a broker. Avoid enabling history when handling secrets. Optional encrypted persistence is limited to pinned text, uses current-user DPAPI and requires pin expiry to be off. Disabling history clears saved pins.
 
 Main panels use the Windows display language with English fallback. Some less common prompts are still in Turkish. See [licenses](docs/THIRD_PARTY.md) and [performance evidence](docs/BENCHMARK.md).
+
+## Additional tools
+
+Pomodoro starts four 25-minute work sessions with three 5-minute breaks and a final 15-minute break. Stop cancels the cycle. It shares the countdown timer.
+
+Choose **JPEG / BMP → PNG** for up to 32 images within the preview limits. The export uses new names such as `photo.jpg.png`. Existing targets are skipped. Cancellation can take effect after the current file. Finished outputs remain in place.
+
+The tray's AI links open the selected website in the default browser. NativeIsland does not attach local queries, notes or clipboard contents.

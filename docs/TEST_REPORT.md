@@ -16,6 +16,7 @@ GitHub Actions windows-2022, MSVC x64 Release, CMake ve CTest. Çalıştırma nu
 | 2b55b66 | [49374766228](https://github.com/ajaroste/NativeIsland/actions/runs/49374766228) | Hava JSON fixture'ı ve pano kaynağı testleri dahil geçti |
 | df88c22 | [49375218822](https://github.com/ajaroste/NativeIsland/actions/runs/49375218822) | PNG oluşturma, aynı dosyayı tekrar yazmayı reddetme, hover profili ve stres geçti |
 | 7f93ff0 | [49375983674](https://github.com/ajaroste/NativeIsland/actions/runs/49375983674) | CTest 2/2, 1,74 sn. MSIX paketleme, Win32 önizleme, hover ve stres geçti. Önizleme artifact'ına 86 dosya gönderildi |
+| de6dbff | [49377177412](https://github.com/ajaroste/NativeIsland/actions/runs/49377177412) | DPAPI, ICS, göreli hatırlatıcı, ekran süresi, UI ve stres kontrolleri geçti |
 | 17fa8be | [49378064501](https://github.com/ajaroste/NativeIsland/actions/runs/49378064501) | Derleme, CTest ve imzasız paket olumsuz testleri geçti. Hover profili kod 5 ile başarısız oldu. Bu koşuda önizleme ve stres atlandı |
 
 Kod 5, genişlemenin beklenen zamanda kararlı duruma ulaşmadığını bildirir. a055c07 bekleyen DXGI karesi için süre sınırı, DPI kesintisinde durum düzeltmesi ve ek tanılama getirdi. Kök neden kesinleşmedi. 500 ms denetimi korunuyor.
