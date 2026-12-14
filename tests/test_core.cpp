@@ -1,3 +1,4 @@
+#include "services/weather.hpp"
 #include "files/preview.hpp"
 #include "animation/spring.hpp"
 #include "core/layout.hpp"
@@ -29,6 +30,13 @@ int main(int argc,char** argv) {
     catch(...){std::cerr<<"Unknown config load exception\n";return 52;}
   }
   winrt::init_apartment(winrt::apartment_type::single_threaded);
+  {
+    std::string fixture=R"({"properties":{"timeseries":[{"time":"2026-03-01T12:00:00Z","data":{"instant":{"details":{"air_temperature":12,"relative_humidity":55,"wind_speed":2}},"next_1_hours":{"details":{"probability_of_precipitation":40}}}}]}})";
+    auto tr=ni::weather::forecast(fixture,true);
+    auto en=ni::weather::forecast(fixture,false);
+    if(tr.find(L"Yağış 40%")==tr.npos||en.find(L"Feels like")==en.npos)return 99;
+    try{ni::weather::forecast("{}",true);return 100;}catch(...){}
+  }
   if(int result=startup_tests())return result;
   if(int result=config_reopen_tests())return result;
   {

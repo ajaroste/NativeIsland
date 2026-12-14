@@ -1,4 +1,5 @@
 #pragma once
+#include "services/weather.hpp"
 #include "files/preview.hpp"
 #include "services/file_search.hpp"
 #include "core/config.hpp"
@@ -25,7 +26,7 @@ class UtilityWindow {
 public:
   ~UtilityWindow(){close();}
   bool visible()const{return hwnd_&&IsWindowVisible(hwnd_);}
-  void close(){if(file_worker_.joinable()){file_worker_.request_stop();file_worker_.join();busy_=false;}if(hwnd_&&dirty_)save_note();if(indexer_.joinable()){indexer_.request_stop();indexer_.join();}if(hwnd_)DestroyWindow(hwnd_);}
+  void close(){if(weather_worker_.joinable()){weather_worker_.request_stop();weather_worker_.join();}if(file_worker_.joinable()){file_worker_.request_stop();file_worker_.join();busy_=false;}if(hwnd_&&dirty_)save_note();if(indexer_.joinable()){indexer_.request_stop();indexer_.join();}if(hwnd_)DestroyWindow(hwnd_);}
   void open(HINSTANCE instance,HWND owner,std::function<void()> timer_done){
     timer_done_=std::move(timer_done);
     if(hwnd_){ShowWindow(hwnd_,SW_SHOW);SetForegroundWindow(hwnd_);SetFocus(search_);return;}
@@ -56,7 +57,7 @@ public:
     return IsDialogMessageW(hwnd_,&msg)!=FALSE;
   }
 private:
-  enum : int { Favorite=100,Search=101,Results,Launch,Refresh,Note,Save,Formula,Calculate,Minutes,Start,Stop,Wifi,Bluetooth,Display,Sound,Calculator,SearchLabel,NoteLabel,MathLabel,TimerLabel,Status,Slot,Watch,ResetWatch,WatchTime };
+  enum : int { Favorite=100,Search=101,Results,Launch,Refresh,Note,Save,Formula,Calculate,Minutes,Start,Stop,Wifi,Bluetooth,Display,Sound,Calculator,SearchLabel,NoteLabel,MathLabel,TimerLabel,Status,Slot,Watch,ResetWatch,WatchTime,City,Weather };
   static constexpr UINT indexed=WM_APP+30;
   FilePreview preview_;
   using Entry=LauncherEntry;
@@ -95,6 +96,10 @@ private:
     control(L"BUTTON",L"Kronometre",WS_TABSTOP,Watch);
     control(L"BUTTON",L"Sıfırla",WS_TABSTOP,ResetWatch);
     control(L"STATIC",L"0:00",0,WatchTime);
+    auto city=control(L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,City);
+    for(auto name:weather::cities)SendMessageW(city,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
+    SendMessageW(city,CB_SETCURSEL,0,0);
+    control(L"BUTTON",turkish()?L"Hava durumu":L"Weather",WS_TABSTOP,Weather);
     status_=control(L"STATIC",L"",SS_LEFT,Status);
   }
   void layout(){
@@ -103,6 +108,7 @@ private:
     place(SearchLabel,16,12,580,20);place(Search,16,34,440,27);place(Refresh,464,34,112,27);
     place(Results,16,67,560,114);place(Favorite,16,187,170,27);place(Launch,464,187,112,27);
     place(NoteLabel,16,220,410,20);place(Slot,16,348,140,120);place(Note,16,242,560,100);place(Save,440,348,136,27);
+    place(City,168,348,135,160);place(Weather,310,348,120,27);
     place(MathLabel,16,383,560,20);place(Formula,16,405,440,27);place(Calculate,464,405,112,27);
     place(TimerLabel,16,441,250,22);place(Minutes,16,465,72,27);place(Start,96,465,96,27);place(Stop,200,465,96,27);
     place(Watch,305,465,105,27);place(ResetWatch,415,465,75,27);place(WatchTime,496,470,90,22);
@@ -337,6 +343,45 @@ private:
       dirty_=false;status(L"Not yerel olarak kaydedildi.");
     }catch(...){status(L"Not kaydedilemedi.");}
   }
+  static constexpr UINT weather_ready=WM_APP+33;
+  std::jthread weather_worker_;
+  std::wstring weather_text_,weather_city_;
+  std::chrono::steady_clock::time_point retry_{};
+  bool turkish()const{return PRIMARYLANGID(GetUserDefaultUILanguage())==LANG_TURKISH;}
+  void request_weather(){
+    if(weather_worker_.joinable())return;
+    const auto city=static_cast<size_t>(SendDlgItemMessageW(hwnd_,City,CB_GETCURSEL,0,0));
+    if(city>=weather::cities.size())return;
+    const bool tr=turkish();
+    if(Clock::now()<retry_){status(tr?L"Lütfen biraz bekleyin.":L"Please wait before requesting again.");return;}
+    if(MessageBoxW(hwnd_,tr?
+        L"MET Norway seçilen şehrin merkez koordinatlarını ve IP adresinizi görebilir. Tahmin yerel olarak saklanır. Devam edilsin mi?":
+        L"MET Norway can see your IP address and the selected city center coordinates. The forecast is cached locally. Continue?",
+        L"MET Norway · CC BY 4.0",MB_YESNO|MB_DEFBUTTON2|MB_ICONINFORMATION)!=IDYES)return;
+    weather_city_=weather::cities[city];
+    retry_=Clock::now()+std::chrono::seconds(30);
+    try{
+      weather_worker_=std::jthread([this,target=hwnd_,city,tr](std::stop_token stop){
+        auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+        weather_text_.clear();
+        if(SUCCEEDED(hr)){
+          try{weather_text_=weather::load(city,tr,stop);}catch(...){}
+          CoUninitialize();
+        }
+        PostMessageW(target,weather_ready,0,0);
+      });
+      EnableWindow(GetDlgItem(hwnd_,Weather),FALSE);
+    }catch(...){status(tr?L"Tahmin alınamadı.":L"Forecast unavailable.");}
+  }
+  void present_weather(){
+    if(!weather_worker_.joinable())return;
+    weather_worker_.join();
+    EnableWindow(GetDlgItem(hwnd_,Weather),TRUE);
+    if(!visible())return;
+    ClipboardEntry report;
+    report.text=weather_text_.empty()?(turkish()?L"Tahmin alınamadı.":L"Forecast unavailable."):weather_text_;
+    show_clipboard_preview(GetModuleHandleW(nullptr),hwnd_,report,weather_city_.c_str());
+  }
   void calculate(){
     auto value=UtilityMath::calculate(get_text(formula_));if(!value){status(L"Geçersiz işlem veya sıfıra bölme.");return;}
     std::wostringstream out;out<<std::setprecision(12)<<*value;status(L"Sonuç: "+out.str());
@@ -364,6 +409,7 @@ private:
     case WM_CLOSE:ShowWindow(hwnd,SW_HIDE);return 0;
     case WM_DPICHANGED:{const auto* r=reinterpret_cast<const RECT*>(lp);SetWindowPos(hwnd,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);self->layout();return 0;}
     case indexed:{self->accept_index();self->indexing_=false;EnableWindow(GetDlgItem(hwnd,Refresh),TRUE);self->filter();self->status(std::to_wstring(self->entries_.size())+L" kısayol bulundu.");return 0;}
+    case weather_ready:self->present_weather();return 0;
     case FilePreview::ready:self->preview_.present(hwnd);return 0;
     case files_ready:self->finish_files();return 0;
     case WM_SHOWWINDOW:
@@ -382,6 +428,7 @@ private:
       case Search:if(HIWORD(wp)==EN_CHANGE)self->filter();break;
       case Results:if(HIWORD(wp)==LBN_DBLCLK)self->launch();break;
       case Favorite:self->favorite();break;case Launch:self->launch();break;case Refresh:self->refresh_index();break;
+      case Weather:self->request_weather();break;
       case Watch:self->toggle_watch(false);break;
       case ResetWatch:self->toggle_watch(true);break;
       case Slot:if(HIWORD(wp)==CBN_SELCHANGE)self->change_slot();break;

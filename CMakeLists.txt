@@ -14,6 +14,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_executable(NativeIsland WIN32
   src/services/file_search.cpp
+  src/services/weather.cpp
   src/app/NativeIsland.manifest
   src/app/version.rc
   src/app/main.cpp
@@ -51,7 +52,7 @@ add_dependencies(NativeIsland NativeIslandStartup)
 
 include(CTest)
 if(BUILD_TESTING)
-  add_executable(NativeIslandTests tests/test_core.cpp src/core/config.cpp src/services/app_launcher.cpp src/services/reminders.cpp src/services/google_calendar.cpp src/services/windows_notifications.cpp src/services/notification_icon_resolver.cpp)
+  add_executable(NativeIslandTests tests/test_core.cpp src/services/weather.cpp src/core/config.cpp src/services/app_launcher.cpp src/services/reminders.cpp src/services/google_calendar.cpp src/services/windows_notifications.cpp src/services/notification_icon_resolver.cpp)
   target_include_directories(NativeIslandTests PRIVATE src)
   target_compile_definitions(NativeIslandTests PRIVATE UNICODE _UNICODE NOMINMAX)
   target_compile_definitions(NativeIslandTests PRIVATE NI_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
