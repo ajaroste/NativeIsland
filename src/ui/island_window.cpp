@@ -492,6 +492,20 @@ int IslandWindow::export_previews(const std::filesystem::path& directory) {
   config_.reduced_motion=true;config_.pin_on_click=false;set_expanded(true,true);if(state_==State::pinned)return 19;
   config_.pin_on_click=true;set_expanded(true,true);if(state_!=State::pinned)return 20;
   report<<"PASS click-to-pin setting gates pinned state\n";
+  // Exercise resource recreation without resetting the runner's display driver.
+  renderer_.discard_device();
+  RECT client{};
+  GetClientRect(window_,&client);
+  if(FAILED(renderer_.initialize(window_,client.right,client.bottom,static_cast<float>(dpi_))))return 108;
+  if(FAILED(renderer_.render(system,media,view)))return 109;
+  SendMessageW(window_,WM_POWERBROADCAST,PBT_APMSUSPEND,0);
+  SendMessageW(window_,WM_POWERBROADCAST,PBT_APMRESUMEAUTOMATIC,0);
+  SendMessageW(window_,WM_DISPLAYCHANGE,32,0);
+  for(auto scale:{96,120,144,192,96}){
+    SendMessageW(window_,WM_DPICHANGED,MAKELONG(scale,scale),0);
+    if(dpi_!=scale||!IsWindow(window_))return 110;
+  }
+  report<<"PASS renderer recreation, simulated power, display and DPI messages\n";
   DestroyWindow(window_);return 0;
 }
 

@@ -1,7 +1,10 @@
 param([Parameter(Mandatory)][string]$Exe)
 $ErrorActionPreference='Stop'
 $path=(Resolve-Path $Exe).Path
+$startup=[Diagnostics.Stopwatch]::StartNew()
 $process=Start-Process -FilePath $path -ArgumentList '--smoke-test' -PassThru
+if(!$process.WaitForInputIdle(10000)){throw 'UI did not enter its message loop'}
+"CI_START input_idle_ms=$($startup.Elapsed.TotalMilliseconds)"
 Start-Sleep -Seconds 5
 $process.Refresh()
 $start=$process.TotalProcessorTime.TotalSeconds

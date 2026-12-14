@@ -51,6 +51,7 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "UI stress failed with exit code $($process.ExitCode)" }
           $samples = Import-Csv stress-ui.csv
           if ($samples.Count -ne 100 -or $samples[-1].cycles -ne 10000) { throw "Incomplete run" }
+          $samples | Where-Object { [int]$_.cycles % 1000 -eq 0 } | ForEach-Object { "CI_TREND cycles=$($_.cycles) handles=$($_.handles)" }
           foreach ($column in 'handles','gdi','user') {
             $stats = $samples | ForEach-Object { [int]$_.$column } | Measure-Object -Minimum -Maximum
             "CI_STRESS $column first=$($samples[0].$column) last=$($samples[-1].$column) min=$($stats.Minimum) max=$($stats.Maximum)"
