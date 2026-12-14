@@ -69,7 +69,7 @@ bool IslandWindow::create(bool verification,bool logon) {
   if(FAILED(RegisterDragDrop(window_,drop_target_))){drop_target_->Release();drop_target_=nullptr;DragAcceptFiles(window_,TRUE);}
   add_tray();
   if(!verification&&config_.hotkey_key&&!RegisterHotKey(window_,1,config_.hotkey_modifiers|MOD_NOREPEAT,config_.hotkey_key))MessageBoxW(window_,L"Gizleme kısayolu başka bir uygulama tarafından kullanılıyor. Ayarlardan farklı bir kısayol seçin.",L"NativeIsland",MB_OK|MB_ICONWARNING);
-  if(!verification)RegisterHotKey(window_,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_SPACE);
+  if(!verification)utility_hotkey_=RegisterHotKey(window_,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_SPACE)!=FALSE;
   if (config_.clipboard_history&&!verification) AddClipboardFormatListener(window_);
   if(!verification)reminders_.load();
   update_theme();
@@ -848,7 +848,7 @@ void IslandWindow::show_menu(POINT point) {
   AppendMenuW(menu,MF_STRING,CmdHide,manually_hidden_?L"Adayı göster":L"Adayı tamamen gizle");
   AppendMenuW(menu,MF_STRING,CmdSettings,L"Ayarlar / Konum / Kısayol");
   AppendMenuW(menu,MF_STRING,CmdReminders,L"Hatırlatıcı ekle…");
-  AppendMenuW(menu,MF_STRING,CmdUtilities,L"Hızlı araçlar (Ctrl+Alt+Space)");
+  AppendMenuW(menu,MF_STRING,CmdUtilities,utility_hotkey_?L"Hızlı araçlar (Ctrl+Alt+Space)":L"Hızlı araçlar (kısayol kullanılamıyor)");
   AppendMenuW(menu, MF_STRING | (config_.hover_expand ? MF_CHECKED : 0), CmdHover, L"Fareyle genişlet");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, CmdPrev, L"Önceki parça"); AppendMenuW(menu, MF_STRING, CmdPlay, L"Oynat / Duraklat"); AppendMenuW(menu, MF_STRING, CmdNext, L"Sonraki parça");

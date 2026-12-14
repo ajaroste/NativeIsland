@@ -103,6 +103,7 @@ private:
   std::chrono::steady_clock::time_point notice_deadline_{};
   SearchWindow search_;
   UtilityWindow utilities_;
+  bool utility_hotkey_{};
   void open_utilities();
   ReminderStore reminders_;
   GoogleCalendarService google_calendar_;
