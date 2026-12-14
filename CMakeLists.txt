@@ -41,7 +41,7 @@ target_compile_definitions(NativeIsland PRIVATE
 )
 target_compile_options(NativeIsland PRIVATE /W4 /permissive- /EHsc /utf-8)
 target_link_libraries(NativeIsland PRIVATE
-  d3d11 dxgi d2d1 dwrite dcomp dwmapi shell32 shlwapi iphlpapi windowsapp windowscodecs comdlg32 comctl32 pdh setupapi oleaut32 winhttp ws2_32 crypt32 bcrypt userenv
+  psapi d3d11 dxgi d2d1 dwrite dcomp dwmapi shell32 shlwapi iphlpapi windowsapp windowscodecs comdlg32 comctl32 pdh setupapi oleaut32 winhttp ws2_32 crypt32 bcrypt userenv
 )
 
 add_executable(NativeIslandStartup WIN32 src/app/logon_launcher.cpp)

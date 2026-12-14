@@ -51,6 +51,7 @@ private:
   void schedule_collapse();
   bool pointer_inside() const;
   bool point_inside_capsule(POINT client) const;
+  void show_resources();
   void show_menu(POINT point);
   void update_clipboard();
   void add_tray();

@@ -1,3 +1,4 @@
+#include "services/app_resources.hpp"
 #include "services/clip_vault.hpp"
 #include "services/radio_control.hpp"
 #include "ui/island_window.hpp"
@@ -24,7 +25,7 @@ namespace {
 constexpr wchar_t kClassName[] = L"NativeIslandOverlay";
 constexpr UINT kTelemetry = WM_APP + 1, kTray = WM_APP + 2, kCalendar=WM_APP+3, kAnimate = 1, kFullscreen = 2, kCollapseDelay = 3, kPageFade = 4, kAutoExit=5,kWaves=6,kNotice=7,kReminders=8,kReminderDelivery=9;
 enum : WPARAM { SystemChanged, MediaChanged, AudioChanged, AppsChanged };
-enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities,CmdDesktop,CmdActive,CmdRegion,CmdWifi,CmdBluetooth,CmdPlayer };
+enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities,CmdDesktop,CmdActive,CmdRegion,CmdWifi,CmdBluetooth,CmdPlayer,CmdResources };
 constexpr UINT kWindowsNotifications=10;
 struct MonitorSelect { int requested{}; int non_primary{1}; HMONITOR result{}; };
 BOOL CALLBACK monitor_at_index(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
@@ -649,6 +650,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (LOWORD(wparam)) {
     case CmdHide:toggle_hidden();break;
     case CmdReminders:open_reminders();break;
+    case CmdResources:show_resources();break;
     case CmdPlayer:media_.cycle_player();break;
     case CmdWifi:case CmdBluetooth:change_radio(window_,LOWORD(wparam)==CmdWifi);break;
     case CmdDesktop:case CmdActive:
@@ -901,6 +903,28 @@ void IslandWindow::bind_utilities(){
 }
 void IslandWindow::open_utilities(){utilities_.open(instance_,window_,[this]{notify(L"Zamanlayıcı tamamlandı",5);MessageBeep(MB_OK);});}
 
+void IslandWindow::show_resources(){
+  auto rows=resource_snapshot();
+  if(rows.empty()){MessageBoxW(window_,L"Uygun uygulama bulunamadı.",L"NativeIsland",MB_ICONINFORMATION);return;}
+  auto menu=CreatePopupMenu();
+  if(!menu)return;
+  AppendMenuW(menu,MF_GRAYED,0,L"Bellek · Pencereyi kapatmak için seçin");
+  for(size_t i=0;i<std::min<size_t>(rows.size(),15);++i){
+    auto label=std::format(L"{}   ·   {:.1f} MiB   ·   PID {}",rows[i].name,rows[i].working_set/1048576.,rows[i].pid);
+    AppendMenuW(menu,MF_STRING,i+1,label.c_str());
+  }
+  POINT point{};
+  GetCursorPos(&point);
+  SetForegroundWindow(window_);
+  auto choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window_,nullptr);
+  DestroyMenu(menu);
+  if(choice<=0||static_cast<size_t>(choice)>rows.size())return;
+  auto& row=rows[choice-1];
+  auto prompt=std::format(L"{} (PID {}) penceresine kapatma isteği gönderilsin mi? Kaydedilmemiş çalışmalar etkilenebilir.",row.name,row.pid);
+  if(MessageBoxW(window_,prompt.c_str(),L"NativeIsland",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)==IDYES&&
+     !request_app_close(row))MessageBoxW(window_,L"Pencereye kapatma isteği gönderilemedi.",L"NativeIsland",MB_ICONWARNING);
+}
+
 void IslandWindow::show_menu(POINT point) {
   HMENU menu = CreatePopupMenu();
   AppendMenuW(menu, MF_STRING, CmdToggle, expanded_ ? L"Küçült" : L"Genişlet");
@@ -910,6 +934,7 @@ void IslandWindow::show_menu(POINT point) {
   constexpr const wchar_t* shortcuts[]{L"Hızlı araçlar",L"Hızlı araçlar (Ctrl+Alt+Space)",L"Hızlı araçlar (Alt+Space)",L"Hızlı araçlar (Ctrl+Shift+Space)"};
   AppendMenuW(menu,MF_STRING,CmdUtilities,(utility_hotkey_||!config_.utility_shortcut)?shortcuts[config_.utility_shortcut]:L"Hızlı araçlar (kısayol kullanılamıyor)");
   if(auto controls=CreatePopupMenu()){
+    AppendMenuW(controls,MF_STRING,CmdResources,L"Bellek kullanımı · Uygulamalar…");
     AppendMenuW(controls,MF_STRING,CmdWifi,L"Wi-Fi aç / kapat…");
     AppendMenuW(controls,MF_STRING,CmdBluetooth,L"Bluetooth aç / kapat…");
     SYSTEM_POWER_STATUS power{};
