@@ -100,7 +100,8 @@ void SettingsWindow::populate() {
   HWND ttl=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,262,460,200,236,180);
   for(auto name:{L"Kapalı",L"5 dakika",L"15 dakika",L"30 dakika",L"1 saat",L"2 saat",L"24 saat"})SendMessageW(ttl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
   control(L"BUTTON",L"Sabit kayıtları da süre sonunda temizle",BS_AUTOCHECKBOX|WS_TABSTOP,263,224,257,470,28);
-  control(L"STATIC",L"Pano geçmişi bellekte tutulur.\nUygulama kapatıldığında geçmiş temizlenir.\nSabitlenen kayıtlar, yukarıdaki seçenek kapalıysa süreden etkilenmez.",0,0,224,318,472,110);
+  control(L"BUTTON",L"Sabit metinleri Windows DPAPI ile sakla (64K karakter)",BS_AUTOCHECKBOX|WS_TABSTOP,325,224,293,476,28);
+  control(L"STATIC",L"Kalıcı kayıt için pano izlemeyi açın ve sabit kayıtların süre sınırını kapatın. Görseller yalnızca bellekte tutulur. İzlemeyi kapatınca kayıtlar silinir.",0,0,224,330,472,96);
   control(L"STATIC",L"Hızlı araçlar kısayolu",0,0,224,450,210,26);
   auto keys=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,310,460,442,236,150);
   for(auto label:{L"Kapalı",L"Ctrl+Alt+Space",L"Alt+Space",L"Ctrl+Shift+Space"})
@@ -162,6 +163,8 @@ void SettingsWindow::paint(HDC dc){
 }
 void SettingsWindow::refresh() {
   auto check=[&](int id,bool value){SendDlgItemMessageW(window_,id,BM_SETCHECK,value?BST_CHECKED:BST_UNCHECKED,0);};
+  check(325,config_->save_pinned_text);
+  EnableWindow(GetDlgItem(window_,325),config_->clipboard_history&&!config_->expire_pinned_clips);
   check(324,config_->glass);
   check(Follow,config_->follow_system_theme);check(Hover,config_->hover_expand);check(Collapse,config_->auto_collapse);check(Remember,config_->remember_page);
   check(Startup,config_->start_with_windows);check(PinClick,config_->pin_on_click);
@@ -307,6 +310,8 @@ LRESULT SettingsWindow::handle(UINT msg,WPARAM wp,LPARAM lp) {
     if(id==260)config_->smart_notifications=checked(260);if(id==261)config_->reduced_motion=checked(261);if(id==263)config_->expire_pinned_clips=checked(263);
     if(id==Startup){bool enabled=checked(Startup);if(set_startup(enabled))config_->start_with_windows=enabled;else MessageBoxW(window_,L"Windows başlangıç kaydı güncellenemedi. Önceki ayar korundu.",L"NativeIsland",MB_OK|MB_ICONERROR);}
     if(id==PinClick)config_->pin_on_click=checked(PinClick);
+    if(id==325)config_->save_pinned_text=checked(325)&&config_->clipboard_history;
+    if(config_->expire_pinned_clips)config_->save_pinned_text=false;
     if(id==324)config_->glass=checked(324);
     if(id==Follow)config_->follow_system_theme=checked(Follow);if(id==Hover)config_->hover_expand=checked(Hover);if(id==Collapse)config_->auto_collapse=checked(Collapse);if(id==Remember)config_->remember_page=checked(Remember);
     if(id==Reset){bool clipboard=config_->clipboard_history,startup=config_->start_with_windows;*config_=Config{};config_->clipboard_history=clipboard;config_->start_with_windows=startup;}

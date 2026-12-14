@@ -109,6 +109,8 @@ private:
   Screenshot screenshot_;
   std::vector<std::wstring> blocked_sources_;
   void load_clipboard_exclusions();
+  bool vault_enabled_{};
+  void save_pins();
   void bind_utilities();
   bool utility_hotkey_{};
   void open_utilities();

@@ -1,3 +1,4 @@
+#include "services/clip_vault.hpp"
 #include "services/local_calendar.hpp"
 #include "files/image_export.hpp"
 #include "services/weather.hpp"
@@ -44,6 +45,15 @@ int main(int argc,char** argv) {
   {
     auto dir=std::filesystem::path(NI_SOURCE_DIR)/"out"/"preview-fixtures";
     std::filesystem::create_directories(dir);
+    auto vault=dir/L"fixture.dat";
+    std::vector<ni::ClipboardEntry> items(2),restored;
+    items[0].text=L"Sabit şifreli örnek";items[0].pinned=true;
+    items[1].text=L"transient";
+    if(!ni::clip_vault::save(vault,items)||!ni::clip_vault::load(vault,restored)||
+       restored.size()!=1||restored.front().text!=items[0].text)return 106;
+    std::ofstream(vault,std::ios::binary)<<"bad";
+    if(ni::clip_vault::load(vault,restored)||restored.size()!=1)return 107;
+    if(!ni::clip_vault::save(vault,{})||std::filesystem::exists(vault))return 108;
     ni::ClipboardEntry entry;
     std::wstring title;
     auto file=dir/L"ışık.txt";

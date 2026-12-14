@@ -1,3 +1,4 @@
+#include "services/clip_vault.hpp"
 #include "services/radio_control.hpp"
 #include "ui/island_window.hpp"
 #include "core/layout.hpp"
@@ -72,6 +73,13 @@ bool IslandWindow::create(bool verification,bool logon) {
   if(!verification&&config_.hotkey_key&&!RegisterHotKey(window_,1,config_.hotkey_modifiers|MOD_NOREPEAT,config_.hotkey_key))MessageBoxW(window_,L"Gizleme kısayolu başka bir uygulama tarafından kullanılıyor. Ayarlardan farklı bir kısayol seçin.",L"NativeIsland",MB_OK|MB_ICONWARNING);
   if(!verification)bind_utilities();
   if(config_.clipboard_history&&!verification){load_clipboard_exclusions();if(config_.clipboard_history)AddClipboardFormatListener(window_);}
+  if(!verification&&config_.clipboard_history&&config_.save_pinned_text){
+    vault_enabled_=clip_vault::load(Config::path().parent_path()/L"pinned.dat",view_.clipboard);
+    if(!vault_enabled_){
+      config_.save_pinned_text=false;
+      MessageBoxW(window_,L"Sabit metinler okunamadı. Önceki dosya korundu.",L"NativeIsland",MB_ICONWARNING);
+    }
+  }
   if(!verification)reminders_.load();
   update_theme();
   update_reminder_view();
@@ -663,7 +671,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
       break;
     case CmdClipboard:
       config_.clipboard_history = !config_.clipboard_history;
-      if(config_.clipboard_history){load_clipboard_exclusions();if(config_.clipboard_history)AddClipboardFormatListener(window_);}else { RemoveClipboardFormatListener(window_); view_.clipboard.clear();view_.clipboard_query.clear();search_.close(); }
+      if(config_.clipboard_history){load_clipboard_exclusions();if(config_.clipboard_history)AddClipboardFormatListener(window_);}else { RemoveClipboardFormatListener(window_);config_.save_pinned_text=false;save_pins();view_.clipboard.clear();view_.clipboard_query.clear();search_.close(); }
       config_writer_.enqueue(config_); render(); break;
     case CmdStartup: config_.start_with_windows = !config_.start_with_windows; if (!set_startup(config_.start_with_windows)) config_.start_with_windows = !config_.start_with_windows; config_writer_.enqueue(config_); break;
     case CmdClearFiles: view_.files.clear();resize_for_content();render(); break;
@@ -924,7 +932,7 @@ void IslandWindow::show_menu(POINT point) {
   AppendMenuW(menu,MF_STRING,CmdPlayer,L"Sonraki oynatıcı / otomatik");
   AppendMenuW(menu, MF_STRING, CmdPrev, L"Önceki parça"); AppendMenuW(menu, MF_STRING, CmdPlay, L"Oynat / Duraklat"); AppendMenuW(menu, MF_STRING, CmdNext, L"Sonraki parça");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING | (config_.clipboard_history ? MF_CHECKED : 0), CmdClipboard, L"Pano geçmişi (yalnızca bellek)");
+  AppendMenuW(menu, MF_STRING | (config_.clipboard_history ? MF_CHECKED : 0), CmdClipboard, config_.save_pinned_text?L"Pano geçmişi (sabit metinler şifreli)":L"Pano geçmişi (yalnızca bellek)");
   AppendMenuW(menu, MF_STRING | (config_.start_with_windows ? MF_CHECKED : 0), CmdStartup, L"Windows ile başlat");
   AppendMenuW(menu, MF_STRING | (view_.files.empty() ? MF_GRAYED : 0), CmdClearFiles, L"Dosya rafını temizle");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); AppendMenuW(menu, MF_STRING, CmdExit, L"Çıkış");
@@ -978,9 +986,9 @@ void IslandWindow::activate(const HitTarget& target,float x) {
     }break;
   case Action::toggle_clip:
     SendMessageW(window_,WM_COMMAND,CmdClipboard,0);break;
-  case Action::remove_clip:if(target.index<view_.clipboard.size()){view_.clipboard.erase(view_.clipboard.begin()+target.index);}view_.scroll=0;break;
+  case Action::remove_clip:if(target.index<view_.clipboard.size()){view_.clipboard.erase(view_.clipboard.begin()+target.index);save_pins();}view_.scroll=0;break;
   case Action::clear_clip:std::erase_if(view_.clipboard,[](auto& clip){return !clip.pinned;});view_.scroll=0;break;
-  case Action::pin_clip:if(target.index<view_.clipboard.size()){view_.clipboard[target.index].pinned=!view_.clipboard[target.index].pinned;view_.scroll=0;}break;
+  case Action::pin_clip:if(target.index<view_.clipboard.size()){view_.clipboard[target.index].pinned=!view_.clipboard[target.index].pinned;save_pins();view_.scroll=0;}break;
   case Action::search_clips:search_.open(instance_,window_,view_.clipboard_query,[this](std::wstring query){view_.clipboard_query=std::move(query);view_.scroll=0;resize_for_content();render();});break;
   case Action::volume:audio_.volume(std::clamp((x-target.rect.left)/(target.rect.right-target.rect.left),0.f,1.f));break;
   case Action::session_volume:audio_.session_volume(target.key,std::clamp((x-target.rect.left)/(target.rect.right-target.rect.left),0.f,1.f));break;
@@ -1008,7 +1016,18 @@ void IslandWindow::activate(const HitTarget& target,float x) {
   resize_for_content();render();
 }
 
+void IslandWindow::save_pins(){
+  if(verification_||(!vault_enabled_&&!config_.save_pinned_text))return;
+  auto path=Config::path().parent_path()/L"pinned.dat";
+  bool ok=config_.save_pinned_text?clip_vault::save(path,view_.clipboard):clip_vault::save(path,{});
+  if(!ok){
+    MessageBoxW(window_,L"Sabit metin dosyası güncellenemedi. Önceki kayıtlar diskte kalmış olabilir.",L"NativeIsland",MB_ICONWARNING);
+    return;
+  }
+  vault_enabled_=config_.save_pinned_text;
+}
 void IslandWindow::apply_settings() {
+  if(vault_enabled_!=config_.save_pinned_text)save_pins();
   update_theme();
   if(config_.windows_notifications)notification_module_.Start();
   else notification_module_.Stop();

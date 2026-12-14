@@ -39,6 +39,7 @@ struct Config {
   bool windows_notifications{false};
   bool windows_notification_content{true};
   int clipboard_ttl_minutes{30};
+  bool save_pinned_text{};
   bool expire_pinned_clips{false};
   bool reminder_notifications{true};
   int reminder_morning_hour{8};

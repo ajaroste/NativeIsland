@@ -117,7 +117,9 @@ Config Config::parse(const std::string& input) {
   c.windows_notifications=boolean(json,"windowsNotifications",false);
   c.windows_notification_content=boolean(json,"windowsNotificationContent",true);
   c.clipboard_ttl_minutes=std::clamp(integer(json,"clipboardTtl",30),0,1440);
+  c.save_pinned_text=boolean(json,"savePinnedText",false);
   c.expire_pinned_clips=boolean(json,"expirePinnedClips",false);
+  if(c.expire_pinned_clips||!c.clipboard_history)c.save_pinned_text=false;
   c.reminder_notifications=boolean(json,"reminderNotifications",true);
   c.reminder_morning_hour=std::clamp(integer(json,"reminderMorningHour",8),0,23);
   c.theme_index = std::clamp(integer(json, "theme", 0), 0, 5);
@@ -187,6 +189,7 @@ bool Config::save() const {
       << "  \"windowsNotifications\": " << (windows_notifications ? "true" : "false") << ",\n"
       << "  \"windowsNotificationContent\": " << (windows_notification_content ? "true" : "false") << ",\n"
       << "  \"clipboardTtl\": " << clipboard_ttl_minutes << ",\n"
+      << "  \"savePinnedText\": " << (save_pinned_text ? "true" : "false") << ",\n"
       << "  \"expirePinnedClips\": " << (expire_pinned_clips ? "true" : "false") << ",\n"
       << "  \"reminderNotifications\": " << (reminder_notifications ? "true" : "false") << ",\n"
       << "  \"reminderMorningHour\": " << reminder_morning_hour << "\n}\n";
