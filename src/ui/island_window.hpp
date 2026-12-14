@@ -87,7 +87,6 @@ private:
   POINT drag_origin_{};
   RECT island_bounds_{};
   NOTIFYICONDATAW tray_{};
-  std::vector<ClipboardEntry> clipboard_;
   bool manually_hidden_{},moving_{};
   int drag_center_{};
   bool verification_{};
@@ -118,7 +117,6 @@ private:
   ReminderWindow reminder_window_;
   std::deque<ReminderNotice> reminder_notices_;
   bool reminder_summary_open_{};
-  uint64_t clipboard_revision_{},view_clipboard_revision_{~0ull};
   void toggle_hidden();
   ViewModel view_;
   AnimationManager animation_;

@@ -82,11 +82,13 @@ void AudioService::run(std::stop_token stop){
     if(current.available){output->GetMasterVolumeLevelScalar(&current.volume);output->GetMute(&mute);current.muted=mute!=FALSE;auto new_id=id(output_device.get());if(new_id!=current.output_id||tick%20==0)current.output_name=name(output_device.get());current.output_id=std::move(new_id);}else{current.volume=0;current.muted=false;current.output_id.clear();current.output_name=L"Ses çıkışı yok";}
     if(current.mic_available){mic->GetMute(&mute);current.mic_muted=mute!=FALSE;if(tick%20==0)current.mic_name=name(mic_device.get());}else{current.mic_muted=false;current.mic_name=L"Mikrofon yok";}
     if(tick++%20==0){current.outputs.clear();ComPtr<IMMDeviceCollection> list;if(SUCCEEDED(devices->EnumAudioEndpoints(eRender,DEVICE_STATE_ACTIVE,list.put()))){UINT count{};list->GetCount(&count);for(UINT i=0;i<count;++i){ComPtr<IMMDevice> item;if(SUCCEEDED(list->Item(i,item.put())))current.outputs.push_back({id(item.get()),name(item.get())});}}}
-    current.sessions.clear();sessions(devices.get(),[&](const std::wstring& key,IAudioSessionControl2* control,ISimpleAudioVolume* volume){AudioSession s;s.id=key;s.name=session_name(control,s.app_key);BOOL muted{};if(SUCCEEDED(volume->GetMasterVolume(&s.volume))&&SUCCEEDED(volume->GetMute(&muted))){s.muted=muted!=FALSE;current.sessions.push_back(std::move(s));}});
+    const bool mixer=mixer_visible_.load();
+    current.sessions.clear();
+    if(mixer)sessions(devices.get(),[&](const std::wstring& key,IAudioSessionControl2* control,ISimpleAudioVolume* volume){AudioSession s;s.id=key;s.name=session_name(control,s.app_key);BOOL muted{};if(SUCCEEDED(volume->GetMasterVolume(&s.volume))&&SUCCEEDED(volume->GetMute(&muted))){s.muted=muted!=FALSE;current.sessions.push_back(std::move(s));}});
     std::sort(current.sessions.begin(),current.sessions.end(),[](const auto& a,const auto& b){return a.id<b.id;});
     bool changed=false;{std::scoped_lock lock(mutex_);changed=snapshot_.sessions!=current.sessions||snapshot_.available!=current.available||snapshot_.mic_available!=current.mic_available||snapshot_.muted!=current.muted||snapshot_.mic_muted!=current.mic_muted||std::abs(snapshot_.volume-current.volume)>.002f||snapshot_.output_id!=current.output_id||snapshot_.error!=current.error||snapshot_.outputs!=current.outputs||snapshot_.output_name!=current.output_name||snapshot_.mic_name!=current.mic_name;snapshot_=current;}
     if(changed&&changed_)changed_();
-    std::unique_lock lock(mutex_);cv_.wait_for(lock,stop,std::chrono::milliseconds(100),[this]{return !commands_.empty();});
+    std::unique_lock lock(mutex_);cv_.wait_for(lock,stop,std::chrono::milliseconds(100),[this,mixer]{return !commands_.empty()||mixer_visible_.load()!=mixer;});
   }
   devices.reset();if(SUCCEEDED(apartment))CoUninitialize();
 }

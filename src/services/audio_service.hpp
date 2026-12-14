@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <windows.h>
 #include <string>
 #include <vector>
@@ -22,6 +23,9 @@ public:
   void start(std::function<void()> changed);
   void stop();
   AudioSnapshot snapshot()const;
+  void set_mixer_visible(bool visible){
+    if(mixer_visible_.exchange(visible)!=visible)cv_.notify_all();
+  }
   void volume(float value);
   void mute(bool microphone,bool value);
   void output(std::wstring id);
@@ -31,6 +35,7 @@ private:
   struct Command {int type{};float value{};std::wstring id;};
   void queue(Command command);
   void run(std::stop_token stop);
+  std::atomic<bool> mixer_visible_{};
   mutable std::mutex mutex_;std::condition_variable_any cv_;
   std::vector<Command> commands_;AudioSnapshot snapshot_;std::jthread worker_;std::function<void()> changed_;
 };
