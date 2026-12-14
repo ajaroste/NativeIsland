@@ -1,3 +1,4 @@
+#include "media/art_color.hpp"
 #include "media/media_service.hpp"
 #include "core/diagnostics.hpp"
 #include "core/com_ptr.hpp"
@@ -46,7 +47,7 @@ template<class Operation> auto completed(Operation operation,std::stop_token sto
   return operation.GetResults();
 }
 void load_art(const IRandomAccessStreamReference& reference,MediaSnapshot& value,std::stop_token stop) {
-  value.art_pixels.clear(); value.art_width=value.art_height=0; ++value.art_version;
+  value.art_pixels.reset();value.art_color=0; value.art_width=value.art_height=0; ++value.art_version;
   if(!reference)return;
   try {
     auto stream=completed(reference.OpenReadAsync(),stop);
@@ -63,10 +64,12 @@ void load_art(const IRandomAccessStreamReference& reference,MediaSnapshot& value
     if(FAILED(scaler->Initialize(frame.get(),148,148,WICBitmapInterpolationModeFant)))return;
     if(FAILED(factory->CreateFormatConverter(converter.put())))return;
     if(FAILED(converter->Initialize(scaler.get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return;
-    value.art_pixels.resize(148*148*4);
-    if(FAILED(converter->CopyPixels(nullptr,148*4,static_cast<UINT>(value.art_pixels.size()),value.art_pixels.data()))) {value.art_pixels.clear();return;}
+    auto pixels=std::make_shared<std::vector<std::uint8_t>>(148*148*4);
+    if(FAILED(converter->CopyPixels(nullptr,148*4,static_cast<UINT>(pixels->size()),pixels->data()))) {value.art_pixels.reset();value.art_color=0;return;}
+    value.art_color=art_color(*pixels);
+    value.art_pixels=std::move(pixels);
     value.art_width=value.art_height=148;
-  }catch(...) {value.art_pixels.clear();}
+  }catch(...) {value.art_pixels.reset();value.art_color=0;}
 }
 }
 MediaService::~MediaService(){stop();}
@@ -95,7 +98,8 @@ void MediaService::run(std::stop_token stop) {
     MediaSnapshot value;int ticks=0;std::uint64_t art_generation=0;
     while(!stop.stop_requested()) {
       const auto command=command_.exchange(Command::none);
-      if(dirty->exchange(false)||command!=Command::none||(ticks++>=10 && value.playing && visible_)) {
+      const bool event=dirty->exchange(false);
+      if(event||command!=Command::none||(value.playing && visible_ && ++ticks>=10)) {
         ticks=0;
         try {
           auto session=manager.GetCurrentSession();
@@ -113,6 +117,7 @@ void MediaService::run(std::stop_token stop) {
             if(command==Command::next&&controls.IsNextEnabled())completed(session.TrySkipNextAsync(),stop);
             if(command==Command::previous&&controls.IsPreviousEnabled())completed(session.TrySkipPreviousAsync(),stop);
             if(command==Command::seek&&controls.IsPlaybackPositionEnabled())completed(session.TryChangePlaybackPositionAsync(static_cast<std::int64_t>(seek_seconds_.load()*10000000)),stop);
+            if(event||new_session||command!=Command::none){
             auto props=completed(session.TryGetMediaPropertiesAsync(),stop);
             auto source=std::wstring(session.SourceAppUserModelId());
             if(new_session||value.title!=props.Title()||value.artist!=props.Artist()||value.source!=source) {
@@ -120,6 +125,7 @@ void MediaService::run(std::stop_token stop) {
               load_art(props.Thumbnail(),value,stop);value.art_version=++art_generation;
             }
             value.title=props.Title();value.artist=props.Artist();value.source=source;value.available=true;
+            }
             value.playing=info.PlaybackStatus()==GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
             value.can_play=controls.IsPlayPauseToggleEnabled();value.can_next=controls.IsNextEnabled();value.can_previous=controls.IsPreviousEnabled();value.can_seek=controls.IsPlaybackPositionEnabled();
             auto timeline=session.GetTimelineProperties();

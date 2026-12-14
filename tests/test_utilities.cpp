@@ -1,9 +1,12 @@
+#include "media/art_color.hpp"
 #include "animation/spring.hpp"
 #include "media/lyrics.hpp"
 #include "services/launcher_rank.hpp"
 #include "ui/theme.hpp"
 
 int main(){
+  const std::uint8_t pixels[]{0,0,255,255,0,255,0,0,120,120,120,255};
+  if(ni::art_color(pixels)!=0xff0000)return 6;
   ni::Lyrics lyrics(L"\ufeff[00:03.100][00:01.02]İstanbul\r\n[00:60]bad\n[00:02]\n[999999:01]bad");
   if(lyrics.lines.size()!=3||!lyrics.at(1).empty()||lyrics.at(1.02)!=L"İstanbul"||
      !lyrics.at(2).empty()||lyrics.at(3.1)!=L"İstanbul"||lyrics.at(1.5)!=L"İstanbul")return 1;

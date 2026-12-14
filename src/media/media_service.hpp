@@ -15,7 +15,8 @@ struct MediaSnapshot {
   std::shared_ptr<const Lyrics> lyrics;
   bool playing{},available{},can_play{},can_previous{},can_next{},can_seek{};
   double position{},duration{};
-  std::vector<std::uint8_t> art_pixels;
+  std::shared_ptr<const std::vector<std::uint8_t>> art_pixels;
+  std::uint32_t art_color{};
   unsigned art_width{},art_height{};
   std::uint64_t art_version{};
 };

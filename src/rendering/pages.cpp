@@ -86,9 +86,9 @@ void DCompRenderer::media_page(const MediaSnapshot& m,float w) {
   box(D2D1::RectF(18,78,92,152),17,t.accent_soft);
   if(m.art_version!=artwork_version_) {
     artwork_.reset();artwork_version_=m.art_version;
-    if(!m.art_pixels.empty()) {
+    if(m.art_pixels) {
       auto p=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
-      context_->CreateBitmap(D2D1::SizeU(m.art_width,m.art_height),m.art_pixels.data(),m.art_width*4,&p,artwork_.put());
+      context_->CreateBitmap(D2D1::SizeU(m.art_width,m.art_height),m.art_pixels->data(),m.art_width*4,&p,artwork_.put());
     }
   }
   if(artwork_) {
@@ -112,7 +112,16 @@ void DCompRenderer::media_page(const MediaSnapshot& m,float w) {
   button(D2D1::RectF(214,159,251,196),Icon::next,Action::next,0,m.can_next);
   box(D2D1::RectF(18,206,w-18,210),2,t.border);
   float progress=m.duration>0?static_cast<float>(std::clamp(m.position/m.duration,0.,1.)):0;
-  box(D2D1::RectF(18,206,18+(w-36)*progress,210),2,t.accent);
+  auto progress_color=t.accent;
+  if(m.art_color){
+    // Keep most of the theme accent for contrast.
+    progress_color=0;
+    for(int shift:{0,8,16}){
+      auto channel=(3*((t.accent>>shift)&255)+((m.art_color>>shift)&255))/4;
+      progress_color|=channel<<shift;
+    }
+  }
+  box(D2D1::RectF(18,206,18+(w-36)*progress,210),2,progress_color);
   hits_.push_back({D2D1::RectF(18,199,w-18,218),Action::seek,0,m.can_seek});
   auto time=[](double s){int v=static_cast<int>(std::max(0.,s));return std::format(L"{}:{:02}",v/60,v%60);};
   draw_text(time(m.position),D2D1::RectF(18,218,120,241),11,D2D1::ColorF(t.secondary));
