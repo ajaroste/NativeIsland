@@ -13,6 +13,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_executable(NativeIsland WIN32
+  src/services/file_search.cpp
   src/app/NativeIsland.manifest
   src/app/version.rc
   src/app/main.cpp

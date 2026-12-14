@@ -1,4 +1,5 @@
 #pragma once
+#include "services/file_search.hpp"
 #include "core/config.hpp"
 #include "services/utility_math.hpp"
 #include <windows.h>
@@ -23,7 +24,7 @@ class UtilityWindow {
 public:
   ~UtilityWindow(){close();}
   bool visible()const{return hwnd_&&IsWindowVisible(hwnd_);}
-  void close(){if(hwnd_&&dirty_)save_note();if(indexer_.joinable()){indexer_.request_stop();indexer_.join();}if(hwnd_)DestroyWindow(hwnd_);}
+  void close(){if(file_worker_.joinable()){file_worker_.request_stop();file_worker_.join();busy_=false;}if(hwnd_&&dirty_)save_note();if(indexer_.joinable()){indexer_.request_stop();indexer_.join();}if(hwnd_)DestroyWindow(hwnd_);}
   void open(HINSTANCE instance,HWND owner,std::function<void()> timer_done){
     timer_done_=std::move(timer_done);
     if(hwnd_){ShowWindow(hwnd_,SW_SHOW);SetForegroundWindow(hwnd_);SetFocus(search_);return;}
@@ -61,7 +62,7 @@ private:
     return h;
   }
   void create_controls(){
-    control(L"STATIC",L"Uygulamalar · Ctrl+D favori · Son kullanılanlar bu oturumda",0,SearchLabel);
+    control(L"STATIC",L"Uygulamalar · Ctrl+D favori · Dosya aramak için / ile başlayın",0,SearchLabel);
     search_=control(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,Search,WS_EX_CLIENTEDGE);
     SendMessageW(search_,EM_SETLIMITTEXT,128,0);
     results_=control(L"LISTBOX",L"",WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,Results,WS_EX_CLIENTEDGE);
@@ -157,8 +158,72 @@ private:
       PostMessageW(target,indexed,0,0);
     });
   }
+  static constexpr UINT files_ready=WM_APP+31;
+  std::jthread file_worker_;
+  bool busy_{};
+  std::wstring requested_;
+  std::optional<std::vector<std::wstring>> response_;
+  std::vector<std::wstring> paths_;
+
+  void start_files(){
+    KillTimer(hwnd_,4);
+    auto query=get_text(search_);
+    if(busy_||!visible()||!query.starts_with(L"/")||query.size()<3)return;
+    requested_=query;
+    busy_=true;
+    status(L"Windows Search…");
+    try{
+      file_worker_=std::jthread([this,target=hwnd_,query](std::stop_token stop){
+        const auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+        response_.reset();
+        if(SUCCEEDED(hr)){
+          try{response_=search_files(query.substr(1),stop);}catch(...){}
+          CoUninitialize();
+        }
+        PostMessageW(target,files_ready,0,0);
+      });
+    }catch(...){busy_=false;status(L"Arama başlatılamadı.");}
+  }
+  void finish_files(){
+    if(!busy_)return;
+    file_worker_.join();
+    busy_=false;
+    if(!visible())return;
+    if(requested_!=get_text(search_)||file_worker_.get_stop_token().stop_requested()){
+      start_files();return;
+    }
+    if(!response_){status(L"Windows Search kullanılamıyor.");return;}
+    SendMessageW(results_,LB_RESETCONTENT,0,0);
+    paths_.clear();
+    for(auto& path:*response_){
+      if(SendMessageW(results_,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(path.c_str()))>=0)
+        paths_.push_back(std::move(path));
+    }
+    if(!paths_.empty())SendMessageW(results_,LB_SETCURSEL,0,0);
+    status(paths_.empty()?L"İndekste eşleşme yok.":L"Enter ile dosya konumunu göster.");
+  }
+  void reveal(){
+    auto row=static_cast<size_t>(SendMessageW(results_,LB_GETCURSEL,0,0));
+    if(row>=paths_.size())return;
+    auto item=ILCreateFromPathW(paths_[row].c_str());
+    auto hr=item?SHOpenFolderAndSelectItems(item,0,nullptr,0):E_FAIL;
+    if(item)ILFree(item);
+    if(FAILED(hr))status(L"Konum açılamadı.");
+    else ShowWindow(hwnd_,SW_HIDE);
+  }
   void filter(){
     SendMessageW(results_,LB_RESETCONTENT,0,0);matches_.clear();auto query=lower(get_text(search_));
+    KillTimer(hwnd_,4);
+    if(busy_)file_worker_.request_stop();
+    paths_.clear();
+    bool files=query.starts_with(L"/");
+    SetDlgItemTextW(hwnd_,Launch,files?L"Konumu aç":L"Aç");
+    EnableWindow(GetDlgItem(hwnd_,Favorite),!files);
+    if(files){
+      if(query.size()>=3)SetTimer(hwnd_,4,250,nullptr);
+      else status(L"En az iki karakter girin.");
+      return;
+    }
     SendMessageW(results_,WM_SETREDRAW,FALSE,0);
     for(auto i:rank_launcher(entries_,query)){
       auto label=(entries_[i].favorite?L"★ ":L"")+entries_[i].name;
@@ -184,6 +249,7 @@ private:
     entries_.swap(next);
   }
   void launch(){
+    if(get_text(search_).starts_with(L"/")){reveal();return;}
     auto row=SendMessageW(results_,LB_GETCURSEL,0,0);if(row==LB_ERR||static_cast<size_t>(row)>=matches_.size())return;
     if(reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd_,L"open",entries_[matches_[static_cast<size_t>(row)]].path.c_str(),nullptr,nullptr,SW_SHOWNORMAL))>32){entries_[matches_[static_cast<size_t>(row)]].used=++sequence_;ShowWindow(hwnd_,SW_HIDE);filter();}
     else status(L"Uygulama açılamadı.");
@@ -291,11 +357,15 @@ private:
     case WM_CLOSE:ShowWindow(hwnd,SW_HIDE);return 0;
     case WM_DPICHANGED:{const auto* r=reinterpret_cast<const RECT*>(lp);SetWindowPos(hwnd,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);self->layout();return 0;}
     case indexed:{self->accept_index();self->indexing_=false;EnableWindow(GetDlgItem(hwnd,Refresh),TRUE);self->filter();self->status(std::to_wstring(self->entries_.size())+L" kısayol bulundu.");return 0;}
+    case files_ready:self->finish_files();return 0;
     case WM_SHOWWINDOW:
+      if(!wp){KillTimer(hwnd,4);if(self->busy_)self->file_worker_.request_stop();}
+      else if(get_text(self->search_).starts_with(L"/"))self->filter();
       if(!wp)KillTimer(hwnd,3);
       else if(self->watching_){self->show_watch();SetTimer(hwnd,3,1000,nullptr);}
       break;
     case WM_TIMER:
+      if(wp==4){self->start_files();return 0;}
       if(wp==2){self->save_note();return 0;}
       if(wp==3){self->show_watch();return 0;}
       if(wp==1){self->tick();return 0;}break;
