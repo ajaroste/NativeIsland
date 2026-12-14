@@ -85,12 +85,12 @@ inline bool copy_clipboard(HWND owner,const ClipboardEntry& entry) {
   if(!OpenClipboard(owner)){GlobalFree(data);return false;}bool ok=EmptyClipboard()&&SetClipboardData(entry.image()?CF_DIB:CF_UNICODETEXT,data);CloseClipboard();if(!ok)GlobalFree(data);return ok;
 }
 // A standard scrollable editor preserves line breaks and exposes the full text.
-inline void show_clipboard_preview(HINSTANCE instance,HWND owner,const ClipboardEntry& entry) {
+inline void show_clipboard_preview(HINSTANCE instance,HWND owner,const ClipboardEntry& entry,const wchar_t* caption=nullptr) {
   if(!entry.image()) {
     WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=[](HWND hwnd,UINT msg,WPARAM wp,LPARAM lp)->LRESULT{
       if(msg==WM_SIZE){MoveWindow(GetDlgItem(hwnd,1),12,12,LOWORD(lp)-24,HIWORD(lp)-24,TRUE);return 0;}
       if(msg==WM_CLOSE){DestroyWindow(hwnd);return 0;}return DefWindowProcW(hwnd,msg,wp,lp);};wc.lpszClassName=L"NativeIslandTextPreview";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);RegisterClassW(&wc);
-    HWND window=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"Pano · Tam metin",WS_OVERLAPPEDWINDOW|WS_VISIBLE,CW_USEDEFAULT,CW_USEDEFAULT,720,520,owner,nullptr,instance,nullptr);
+    HWND window=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,caption?caption:L"Pano · Tam metin",WS_OVERLAPPEDWINDOW|WS_VISIBLE,CW_USEDEFAULT,CW_USEDEFAULT,720,520,owner,nullptr,instance,nullptr);
     std::wstring display;display.reserve(entry.text.size());for(size_t i=0;i<entry.text.size();++i){if(entry.text[i]==L'\n'&&(i==0||entry.text[i-1]!=L'\r'))display+=L'\r';display+=entry.text[i];}
     HWND edit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",display.c_str(),WS_CHILD|WS_VISIBLE|WS_VSCROLL|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL,12,12,680,450,window,reinterpret_cast<HMENU>(1),instance,nullptr);
     SendMessageW(edit,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);RECT r{};GetClientRect(window,&r);MoveWindow(edit,12,12,r.right-24,r.bottom-24,TRUE);SetForegroundWindow(window);return;
@@ -102,7 +102,7 @@ inline void show_clipboard_preview(HINSTANCE instance,HWND owner,const Clipboard
     if(msg==WM_PAINT&&image){PAINTSTRUCT ps{};HDC dc=BeginPaint(hwnd,&ps);RECT r{};GetClientRect(hwnd,&r);FillRect(dc,&r,reinterpret_cast<HBRUSH>(COLOR_WINDOW+1));float scale=std::min((r.right-24.f)/image->width,(r.bottom-24.f)/image->height);int w=static_cast<int>(image->width*scale),h=static_cast<int>(image->height*scale);BITMAPINFO info{};info.bmiHeader.biSize=40;info.bmiHeader.biWidth=image->width;info.bmiHeader.biHeight=-static_cast<LONG>(image->height);info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;SetStretchBltMode(dc,HALFTONE);StretchDIBits(dc,(r.right-w)/2,(r.bottom-h)/2,w,h,0,0,image->width,image->height,image->pixels.data(),&info,DIB_RGB_COLORS,SRCCOPY);EndPaint(hwnd,&ps);return 0;}
     if(msg==WM_SIZE){InvalidateRect(hwnd,nullptr,TRUE);return 0;}if(msg==WM_NCDESTROY){delete image;SetWindowLongPtrW(hwnd,GWLP_USERDATA,0);}return DefWindowProcW(hwnd,msg,wp,lp);
   };RegisterClassW(&wc);
-  HWND window=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"Pano · Görsel",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,720,520,owner,nullptr,instance,nullptr);
+  HWND window=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,caption?caption:L"Pano · Görsel",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,720,520,owner,nullptr,instance,nullptr);
   if(window){SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(new ClipboardEntry(entry)));ShowWindow(window,SW_SHOW);SetForegroundWindow(window);}
 }
 }

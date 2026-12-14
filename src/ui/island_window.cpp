@@ -499,6 +499,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
   case WM_HOTKEY:if(wparam==1)toggle_hidden();else if(wparam==2)open_utilities();return 0;
   case WM_ERASEBKGND: return 1;
   case WM_PAINT: { PAINTSTRUCT ps{}; BeginPaint(window_, &ps); EndPaint(window_, &ps); if(!animation_.active())render(); return 0; }
+  case FilePreview::ready:preview_.present(window_);return 0;
   case kTelemetry:
     {
       FrameSection data(&FrameTimings::data);
@@ -954,7 +955,7 @@ void IslandWindow::activate(const HitTarget& target,float x) {
   case Action::mute_mic:{auto a=audio_.snapshot();audio_.mute(true,!a.mic_muted);break;}
   case Action::select_output:select_audio_output();break;
   case Action::sound_settings:ShellExecuteW(nullptr,L"open",L"ms-settings:sound",nullptr,nullptr,SW_SHOWNORMAL);break;
-  case Action::drag_file:break;
+  case Action::drag_file:if(target.index<view_.files.size())preview_.open(window_,view_.files[target.index]);break;
   case Action::add_app:add_application();break;
   case Action::launch_app:apps_.launch(target.index);break;
   case Action::remove_app:apps_.remove(target.index);view_.scroll=0;break;

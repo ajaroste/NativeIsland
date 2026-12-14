@@ -105,6 +105,7 @@ private:
   std::chrono::steady_clock::time_point notice_deadline_{};
   SearchWindow search_;
   UtilityWindow utilities_;
+  FilePreview preview_;
   void bind_utilities();
   bool utility_hotkey_{};
   void open_utilities();

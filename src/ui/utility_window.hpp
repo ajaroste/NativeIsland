@@ -1,4 +1,5 @@
 #pragma once
+#include "files/preview.hpp"
 #include "services/file_search.hpp"
 #include "core/config.hpp"
 #include "services/utility_math.hpp"
@@ -41,6 +42,11 @@ public:
     if(!visible()||(msg.hwnd!=hwnd_&&!IsChild(hwnd_,msg.hwnd)))return false;
     if(msg.message==WM_KEYDOWN){
       if(msg.wParam=='D'&&(GetKeyState(VK_CONTROL)&0x8000)&&(msg.hwnd==results_||msg.hwnd==search_)){favorite();return true;}
+      if(msg.wParam==VK_SPACE&&msg.hwnd==results_&&!paths_.empty()){
+        auto row=static_cast<size_t>(SendMessageW(results_,LB_GETCURSEL,0,0));
+        if(row<paths_.size())preview_.open(hwnd_,paths_[row]);
+        return true;
+      }
       if(msg.wParam==VK_ESCAPE){ShowWindow(hwnd_,SW_HIDE);return true;}
       if(msg.wParam==VK_RETURN&&(msg.hwnd==search_||msg.hwnd==results_)){launch();return true;}
       if(msg.wParam==VK_RETURN&&msg.hwnd==formula_){calculate();return true;}
@@ -52,6 +58,7 @@ public:
 private:
   enum : int { Favorite=100,Search=101,Results,Launch,Refresh,Note,Save,Formula,Calculate,Minutes,Start,Stop,Wifi,Bluetooth,Display,Sound,Calculator,SearchLabel,NoteLabel,MathLabel,TimerLabel,Status,Slot,Watch,ResetWatch,WatchTime };
   static constexpr UINT indexed=WM_APP+30;
+  FilePreview preview_;
   using Entry=LauncherEntry;
   unsigned long long sequence_{};
   static std::wstring lower(std::wstring s){if(!s.empty())CharLowerBuffW(s.data(),static_cast<DWORD>(s.size()));return s;}
@@ -200,7 +207,7 @@ private:
         paths_.push_back(std::move(path));
     }
     if(!paths_.empty())SendMessageW(results_,LB_SETCURSEL,0,0);
-    status(paths_.empty()?L"İndekste eşleşme yok.":L"Enter ile dosya konumunu göster.");
+    status(paths_.empty()?L"İndekste eşleşme yok.":L"Space ile önizle · Enter ile konumu göster.");
   }
   void reveal(){
     auto row=static_cast<size_t>(SendMessageW(results_,LB_GETCURSEL,0,0));
@@ -357,6 +364,7 @@ private:
     case WM_CLOSE:ShowWindow(hwnd,SW_HIDE);return 0;
     case WM_DPICHANGED:{const auto* r=reinterpret_cast<const RECT*>(lp);SetWindowPos(hwnd,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);self->layout();return 0;}
     case indexed:{self->accept_index();self->indexing_=false;EnableWindow(GetDlgItem(hwnd,Refresh),TRUE);self->filter();self->status(std::to_wstring(self->entries_.size())+L" kısayol bulundu.");return 0;}
+    case FilePreview::ready:self->preview_.present(hwnd);return 0;
     case files_ready:self->finish_files();return 0;
     case WM_SHOWWINDOW:
       if(!wp){KillTimer(hwnd,4);if(self->busy_)self->file_worker_.request_stop();}

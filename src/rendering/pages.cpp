@@ -130,6 +130,9 @@ void DCompRenderer::media_page(const MediaSnapshot& m,float w) {
 void DCompRenderer::files_page(float w) {
   for(auto it=file_icons_.begin();it!=file_icons_.end();)if(std::find(view_->files.begin(),view_->files.end(),it->first)==view_->files.end())it=file_icons_.erase(it);else ++it;
   const auto& t=view_->theme;bool empty=view_->files.empty();
+  std::erase_if(file_icons_,[this](const auto& item){
+    return std::find(view_->files.begin(),view_->files.end(),item.first)==view_->files.end();
+  });
   draw_text(L"Dosya rafı",D2D1::RectF(18,71,210,94),13,D2D1::ColorF(t.text));
   draw_text(std::format(L"{} dosya",view_->files.size()),D2D1::RectF(w-110,71,w-18,94),11,D2D1::ColorF(t.secondary),DWRITE_TEXT_ALIGNMENT_TRAILING);
   box(D2D1::RectF(18,104,w-18,empty?210.f:148.f),15,view_->drop_active?t.accent_soft:t.surface);box(D2D1::RectF(18,104,w-18,empty?210.f:148.f),15,view_->drop_active?t.accent:t.border,1,true);
