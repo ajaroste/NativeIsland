@@ -10,6 +10,16 @@ jobs:
       - run: cmake --preset vs2022-x64
       - run: cmake --build --preset release
       - run: ctest --preset release
+      - name: Validate an unsigned MSIX without changing certificate stores
+        shell: pwsh
+        run: |
+          ./installer/Build-NotificationPackage.ps1 -AppBinary out/build/vs2022-x64/Release/NativeIsland.exe
+          $hash = Get-FileHash installer/Output/NativeIsland-Notifications.msix -Algorithm SHA256
+          "$($hash.Hash)  NativeIsland-Notifications.msix" | Set-Content installer/Output/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-msix-validation-only
+          path: installer/Output/
       - name: Measure verification mode and animated hover
         timeout-minutes: 4
         shell: pwsh
