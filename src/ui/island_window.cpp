@@ -23,7 +23,7 @@ namespace {
 constexpr wchar_t kClassName[] = L"NativeIslandOverlay";
 constexpr UINT kTelemetry = WM_APP + 1, kTray = WM_APP + 2, kCalendar=WM_APP+3, kAnimate = 1, kFullscreen = 2, kCollapseDelay = 3, kPageFade = 4, kAutoExit=5,kWaves=6,kNotice=7,kReminders=8,kReminderDelivery=9;
 enum : WPARAM { SystemChanged, MediaChanged, AudioChanged, AppsChanged };
-enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities,CmdDesktop,CmdActive,CmdRegion,CmdWifi,CmdBluetooth };
+enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities,CmdDesktop,CmdActive,CmdRegion,CmdWifi,CmdBluetooth,CmdPlayer };
 constexpr UINT kWindowsNotifications=10;
 struct MonitorSelect { int requested{}; int non_primary{1}; HMONITOR result{}; };
 BOOL CALLBACK monitor_at_index(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
@@ -640,6 +640,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (LOWORD(wparam)) {
     case CmdHide:toggle_hidden();break;
     case CmdReminders:open_reminders();break;
+    case CmdPlayer:media_.cycle_player();break;
     case CmdWifi:case CmdBluetooth:change_radio(window_,LOWORD(wparam)==CmdWifi);break;
     case CmdDesktop:case CmdActive:
       KillTimer(window_,11);KillTimer(window_,12);
@@ -917,6 +918,7 @@ void IslandWindow::show_menu(POINT point) {
   }
   AppendMenuW(menu, MF_STRING | (config_.hover_expand ? MF_CHECKED : 0), CmdHover, L"Fareyle genişlet");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu,MF_STRING,CmdPlayer,L"Sonraki oynatıcı / otomatik");
   AppendMenuW(menu, MF_STRING, CmdPrev, L"Önceki parça"); AppendMenuW(menu, MF_STRING, CmdPlay, L"Oynat / Duraklat"); AppendMenuW(menu, MF_STRING, CmdNext, L"Sonraki parça");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (config_.clipboard_history ? MF_CHECKED : 0), CmdClipboard, L"Pano geçmişi (yalnızca bellek)");

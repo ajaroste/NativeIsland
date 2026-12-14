@@ -3,11 +3,13 @@
 #include "core/diagnostics.hpp"
 #include "core/com_ptr.hpp"
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.Control.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <wincodec.h>
 #include <shlwapi.h>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include "core/config.hpp"
 #include <algorithm>
@@ -95,6 +97,7 @@ void MediaService::run(std::stop_token stop) {
     GlobalSystemMediaTransportControlsSession::MediaPropertiesChanged_revoker properties_event;
     GlobalSystemMediaTransportControlsSession::PlaybackInfoChanged_revoker playback_event;
     GlobalSystemMediaTransportControlsSession::TimelinePropertiesChanged_revoker timeline_event;
+    GlobalSystemMediaTransportControlsSession preferred{nullptr};
     MediaSnapshot value;int ticks=0;std::uint64_t art_generation=0;
     while(!stop.stop_requested()) {
       const auto command=command_.exchange(Command::none);
@@ -103,6 +106,18 @@ void MediaService::run(std::stop_token stop) {
         ticks=0;
         try {
           auto session=manager.GetCurrentSession();
+          if(command==Command::cycle||preferred){
+            auto players=manager.GetSessions();
+            uint32_t index{};
+            if(command==Command::cycle){
+              if(!preferred&&players.Size())preferred=players.GetAt(0);
+              else if(preferred&&players.IndexOf(preferred,index)&&index+1<players.Size())
+                preferred=players.GetAt(index+1);
+              else preferred=nullptr;
+            }
+            if(preferred&&players.IndexOf(preferred,index))session=preferred;
+            else preferred=nullptr;
+          }
           if(!session){value={};selected=nullptr;properties_event.revoke();playback_event.revoke();timeline_event.revoke();}
           else {
             bool new_session=session!=selected;
@@ -129,7 +144,15 @@ void MediaService::run(std::stop_token stop) {
             value.playing=info.PlaybackStatus()==GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
             value.can_play=controls.IsPlayPauseToggleEnabled();value.can_next=controls.IsNextEnabled();value.can_previous=controls.IsPreviousEnabled();value.can_seek=controls.IsPlaybackPositionEnabled();
             auto timeline=session.GetTimelineProperties();
-            value.position=timeline.Position().count()/10000000.;value.duration=timeline.EndTime().count()/10000000.;
+            value.duration=timeline.EndTime().count()/10000000.;
+            value.position=timeline.Position().count()/10000000.;
+            auto playback_rate=info.PlaybackRate();
+            value.rate=playback_rate?playback_rate.Value():1.;
+            if(!std::isfinite(value.rate)||std::abs(value.rate)>16)value.rate=1;
+            auto age=std::chrono::duration<double>(winrt::clock::now()-timeline.LastUpdatedTime()).count();
+            if(value.playing&&value.duration>0&&age>=0&&age<3600)
+              value.position=std::clamp(value.position+age*value.rate,0.,value.duration);
+            value.sampled=std::chrono::steady_clock::now();
           }
         }catch(...){value={};selected=nullptr;}
         {std::scoped_lock lock(mutex_);snapshot_=value;}if(callback_)callback_();

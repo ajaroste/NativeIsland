@@ -106,7 +106,8 @@ void DCompRenderer::media_page(const MediaSnapshot& m,float w) {
   if(lowered.find(L"spotify")!=std::wstring::npos)source=L"Spotify";
   else if(lowered.find(L"chrome")!=std::wstring::npos)source=L"Chrome";
   else if(lowered.find(L"msedge")!=std::wstring::npos)source=L"Edge";
-  auto words=m.lyrics?m.lyrics->at(m.position):std::wstring_view{};
+  const double current=m.progress(view_->reduced_motion);
+  auto words=m.lyrics?m.lyrics->at(current):std::wstring_view{};
   draw_text(words.empty()?source+(m.playing?L" · Oynatılıyor":L" · Duraklatıldı"):std::wstring(words),D2D1::RectF(106,126,w-42,148),11,D2D1::ColorF(t.accent));
   for(int i=0;i<3;++i){float wave=3+static_cast<float>((std::sin(view_->wave_phase*5+i*1.7f)+1)*4);float half=1.5f+(wave-1.5f)*view_->wave_mix;box(D2D1::RectF(w-37+i*6.f,136-half,w-34+i*6.f,136+half),1.5f,t.accent);}
   button(D2D1::RectF(106,159,143,196),Icon::previous,Action::previous,0,m.can_previous);
@@ -114,7 +115,7 @@ void DCompRenderer::media_page(const MediaSnapshot& m,float w) {
   button(D2D1::RectF(160,159,197,196),m.playing?Icon::pause:Icon::play,Action::play,0,m.can_play);
   button(D2D1::RectF(214,159,251,196),Icon::next,Action::next,0,m.can_next);
   box(D2D1::RectF(18,206,w-18,210),2,t.border);
-  float progress=m.duration>0?static_cast<float>(std::clamp(m.position/m.duration,0.,1.)):0;
+  float progress=m.duration>0?static_cast<float>(std::clamp(current/m.duration,0.,1.)):0;
   auto progress_color=t.accent;
   if(m.art_color){
     // Keep most of the theme accent for contrast.
@@ -127,7 +128,7 @@ void DCompRenderer::media_page(const MediaSnapshot& m,float w) {
   box(D2D1::RectF(18,206,18+(w-36)*progress,210),2,progress_color);
   hits_.push_back({D2D1::RectF(18,199,w-18,218),Action::seek,0,m.can_seek});
   auto time=[](double s){int v=static_cast<int>(std::max(0.,s));return std::format(L"{}:{:02}",v/60,v%60);};
-  draw_text(time(m.position),D2D1::RectF(18,218,120,241),11,D2D1::ColorF(t.secondary));
+  draw_text(time(current),D2D1::RectF(18,218,120,241),11,D2D1::ColorF(t.secondary));
   draw_text(time(m.duration),D2D1::RectF(w-120,218,w-18,241),11,D2D1::ColorF(t.secondary),DWRITE_TEXT_ALIGNMENT_TRAILING);
 }
 void DCompRenderer::files_page(float w) {
