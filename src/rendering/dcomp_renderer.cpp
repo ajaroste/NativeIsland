@@ -229,11 +229,24 @@ HRESULT DCompRenderer::render(const SystemSnapshot& system,const MediaSnapshot& 
   for(auto it=clip_images_.begin();it!=clip_images_.end();)if(std::none_of(view.clipboard.begin(),view.clipboard.end(),[&](auto& entry){return entry.id==it->first;}))it=clip_images_.erase(it);else ++it;
   context_->SetTransform(D2D1::Matrix3x2F::Translation(shadow_padding+motion_x_,shadow_padding));
   const float radius=h/2+(30-h/2)*progress;
-  for(int spread=12;spread>0;--spread) {
-    float s=static_cast<float>(spread);box(D2D1::RectF(-s,-s*.45f,w+s,h+s),radius+s,0,view.shadow*.014f);
+  // Combine neighboring translucent layers during motion. Preserve the
+  // composited opacity while reducing full-surface overdraw on WARP.
+  if(view.shadow>0){
+    const int stride=progress>0&&progress<1?3:2;
+    const float layer=1.f-view.shadow*.014f;
+    const float opacity=1.f-(stride==3?layer*layer*layer:layer*layer);
+    for(int spread=12;spread>0;spread-=stride){
+      float s=static_cast<float>(spread)-.5f*(stride-1);
+      box(D2D1::RectF(-s,-s*.45f,w+s,h+s),radius+s,0,opacity);
+    }
   }
   opacity_effect_->SetOpacity(view.notice_kind==8&&!view.notice.empty()?1.f:view.opacity);
   auto shape=island_geometry(w,h,radius,view.island_shape==1);
+  if(!shape){
+    auto end=context_->EndDraw();
+    view_=nullptr;
+    return FAILED(end)?end:D2DERR_RECREATE_TARGET;
+  }
   const bool glass=view.glass&&!windows_notice;
   if(!glass)glint_.reset();
   if(glass&&!glint_){
