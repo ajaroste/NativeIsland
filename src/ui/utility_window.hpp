@@ -97,6 +97,7 @@ private:
     indexing_=true;EnableWindow(GetDlgItem(hwnd_,Refresh),FALSE);status(L"Başlat menüsü taranıyor…");
     const HWND target=hwnd_;
     indexer_=std::jthread([this,target](std::stop_token stop){
+      const HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
       std::vector<Entry> found;
       try{
         for(const auto& id:{FOLDERID_Programs,FOLDERID_CommonPrograms}){
@@ -112,6 +113,7 @@ private:
         }
         std::sort(found.begin(),found.end(),[](const Entry& a,const Entry& b){return lower(a.name)<lower(b.name);});
       }catch(...){/* Keep any usable entries already found. */}
+      if(SUCCEEDED(apartment))CoUninitialize();
       if(stop.stop_requested())return;
       {std::scoped_lock lock(index_mutex_);pending_=std::move(found);}
       PostMessageW(target,indexed,0,0);

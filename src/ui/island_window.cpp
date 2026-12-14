@@ -632,6 +632,7 @@ HANDLE IslandWindow::pending_frame() const {
 }
 
 void IslandWindow::render() {
+  monitor_.set_detailed(expanded_&&view_.page==Page::widgets);
   renderer_.invalidate_page();
   view_.opacity=config_.opacity_percent/100.f;
   view_.clipboard_enabled=config_.clipboard_history;
@@ -668,6 +669,7 @@ void IslandWindow::set_expanded(bool expanded, bool pin) {
   pin=pin&&config_.pin_on_click;
   KillTimer(window_, kCollapseDelay);
   expanded_ = expanded;
+  monitor_.set_detailed(expanded_&&view_.page==Page::widgets);
   const bool toast=!view_.notice.empty()&&view_.notice_kind==8;
   const auto notice_size=compact_notice_size(view_.notice_app,view_.notice_title,view_.notice_body,static_cast<bool>(view_.notice_portrait));
   view_.height=static_cast<float>(expanded_height());
@@ -792,7 +794,7 @@ void IslandWindow::add_application() {
   outgoing_drag_=false;schedule_collapse();
 }
 
-void IslandWindow::open_utilities(){utilities_.open(instance_,window_,[this]{notify(L"Zamanlayıcı tamamlandı",7);MessageBeep(MB_OK);});}
+void IslandWindow::open_utilities(){utilities_.open(instance_,window_,[this]{notify(L"Zamanlayıcı tamamlandı",5);MessageBeep(MB_OK);});}
 
 void IslandWindow::show_menu(POINT point) {
   HMENU menu = CreatePopupMenu();

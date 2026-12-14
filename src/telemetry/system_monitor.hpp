@@ -31,6 +31,7 @@ public:
   void stop();
   SystemSnapshot snapshot() const;
   void set_visible(bool visible){visible_=visible;}
+  void set_detailed(bool detailed){detailed_=detailed;}
 private:
   void run(std::stop_token stop);
   mutable std::mutex mutex_;
@@ -38,6 +39,7 @@ private:
   Callback callback_;
   std::jthread worker_;
   std::atomic<bool> visible_{true};
+  std::atomic<bool> detailed_{false};
 };
 }
 

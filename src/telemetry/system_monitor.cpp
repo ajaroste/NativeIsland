@@ -86,10 +86,8 @@ void SystemMonitor::run(std::stop_token stop) {
   HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
   std::vector<std::wstring> bluetooth;unsigned bluetooth_ticks=0;
   PDH_HQUERY gpu_query{};PDH_HCOUNTER gpu_counter{};
-  if(PdhOpenQueryW(nullptr,0,&gpu_query)==ERROR_SUCCESS) {
-    if(PdhAddEnglishCounterW(gpu_query,L"\\GPU Engine(*)\\Utilization Percentage",0,&gpu_counter)!=ERROR_SUCCESS)gpu_counter=nullptr;
-    PdhCollectQueryData(gpu_query);
-  }
+  // The GPU performance provider is only needed by the expanded widget page.
+  bool gpu_attempted=false;
   FILETIME idle{}, kernel{}, user{};
   GetSystemTimes(&idle, &kernel, &user);
   auto old_idle = u64(idle), old_kernel = u64(kernel), old_user = u64(user);
@@ -111,7 +109,20 @@ void SystemMonitor::run(std::stop_token stop) {
     if(bluetooth_ticks++%10==0)bluetooth=bluetooth_audio_devices();
     value.bluetooth_audio=bluetooth;
     value.ready=true;
-    if(gpu_counter && PdhCollectQueryData(gpu_query)==ERROR_SUCCESS) {
+    const bool detailed=visible_.load()&&detailed_.load();
+    bool gpu_warmed=false;
+    if(detailed&&!gpu_attempted){
+      gpu_attempted=true;
+      if(PdhOpenQueryW(nullptr,0,&gpu_query)==ERROR_SUCCESS){
+        if(PdhAddEnglishCounterW(gpu_query,L"\\GPU Engine(*)\\Utilization Percentage",0,&gpu_counter)==ERROR_SUCCESS){
+          PdhCollectQueryData(gpu_query);gpu_warmed=true;
+        }else{PdhCloseQuery(gpu_query);gpu_query=nullptr;gpu_counter=nullptr;}
+      }
+    }else if(!detailed){
+      if(gpu_query)PdhCloseQuery(gpu_query);
+      gpu_query=nullptr;gpu_counter=nullptr;gpu_attempted=false;
+    }
+    if(detailed&&!gpu_warmed&&gpu_counter&&PdhCollectQueryData(gpu_query)==ERROR_SUCCESS) {
       DWORD bytes=0,count=0;
       if(PdhGetFormattedCounterArrayW(gpu_counter,PDH_FMT_DOUBLE,&bytes,&count,nullptr)==PDH_MORE_DATA && bytes<16*1024*1024) {
         std::vector<BYTE> storage(bytes);
@@ -126,10 +137,15 @@ void SystemMonitor::run(std::stop_token stop) {
         }
       }
     }
-    wchar_t root[MAX_PATH]{}; GetWindowsDirectoryW(root,MAX_PATH); root[3]=0;
-    ULARGE_INTEGER free{},total_disk{};
-    if(GetDiskFreeSpaceExW(root,nullptr,&total_disk,&free)) {
-      value.disk_total=total_disk.QuadPart; value.disk_used=total_disk.QuadPart-free.QuadPart;
+    if(detailed){
+      wchar_t root[MAX_PATH]{}; const UINT root_length=GetWindowsDirectoryW(root,MAX_PATH);
+      if(root_length>=3&&root_length<MAX_PATH){
+        root[3]=0;
+        ULARGE_INTEGER free{},total_disk{};
+        if(GetDiskFreeSpaceExW(root,nullptr,&total_disk,&free)){
+          value.disk_total=total_disk.QuadPart;value.disk_used=total_disk.QuadPart-free.QuadPart;
+        }
+      }
     }
     value.cpu_percent = total ? 100.0 * static_cast<double>(total - idle_delta) / static_cast<double>(total) : 0.0;
     value.ram_total = memory.ullTotalPhys; value.ram_used = memory.ullTotalPhys - memory.ullAvailPhys;
