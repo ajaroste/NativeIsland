@@ -276,13 +276,13 @@ int IslandWindow::export_previews(const std::filesystem::path& directory) {
   settings_.open(instance_,window_,config_,[&]{++settings_changes;},&google_calendar_);
   HWND settings_hwnd=owned_window(L"NativeIslandSettings");if(!settings_hwnd)return 29;
   Config settings_before=config_;
-  for(int page=0;page<6;++page){int before=settings_changes;SendMessageW(settings_hwnd,WM_COMMAND,MAKEWPARAM(280+page,BN_CLICKED),0);pump(40);if(settings_changes!=before)return 40;
+  for(int page=0;page<7;++page){int before=settings_changes;SendMessageW(settings_hwnd,WM_COMMAND,MAKEWPARAM(280+page,BN_CLICKED),0);pump(40);if(settings_changes!=before)return 40;
     if(!settings_.capture_preview(directory/(L"settings-"+std::to_wstring(page)+L".png")))return 40;
     if(IsWindowVisible(GetDlgItem(settings_hwnd,273))!=(page==3)||IsWindowVisible(GetDlgItem(settings_hwnd,200))!=(page==0))return 40;
   }
   if(!GetDlgItem(settings_hwnd,273)||!GetDlgItem(settings_hwnd,277)||IsWindowEnabled(GetDlgItem(settings_hwnd,274)))return 40;
-  for(int id:{256,250,262,271,300}){
-    SendMessageW(settings_hwnd,WM_COMMAND,MAKEWPARAM(id==300?280:id==262?282:281,BN_CLICKED),0);
+  for(int id:{256,250,262,271,300,310,320}){
+    SendMessageW(settings_hwnd,WM_COMMAND,MAKEWPARAM(id==320?286:id==300?280:(id==262||id==310)?282:281,BN_CLICKED),0);
     HWND combo=GetDlgItem(settings_hwnd,id);if(!combo)return 29;
     const int changes_before=settings_changes;
     SendMessageW(combo,CB_SHOWDROPDOWN,TRUE,0);pump(50);position();check_fullscreen();
@@ -295,7 +295,7 @@ int IslandWindow::export_previews(const std::filesystem::path& directory) {
       int before=settings_changes;SendMessageW(combo,CB_SETCURSEL,selection,0);
       SendMessageW(settings_hwnd,WM_COMMAND,MAKEWPARAM(id,CBN_SELCHANGE),reinterpret_cast<LPARAM>(combo));
       int expected=id==262?std::array{0,5,15,30,60,120,1440}[selection]:selection;
-      int actual=id==300?config_.island_shape:id==256?config_.animation_style:id==250?config_.monitor_index:id==271?config_.reminder_morning_hour:config_.clipboard_ttl_minutes;
+      int actual=id==320?config_.widgets.slots[0]:id==310?config_.utility_shortcut:id==300?config_.island_shape:id==256?config_.animation_style:id==250?config_.monitor_index:id==271?config_.reminder_morning_hour:config_.clipboard_ttl_minutes;
       if(actual!=expected||settings_changes!=before+1||SendMessageW(combo,CB_GETCURSEL,0,0)!=selection)return 34;
     }
   }

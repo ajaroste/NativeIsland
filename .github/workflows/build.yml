@@ -24,6 +24,18 @@ jobs:
         timeout-minutes: 4
         shell: pwsh
         run: ./tests/measure-ci.ps1 -Exe out/build/vs2022-x64/Release/NativeIsland.exe
+      - name: Check Win32 regressions and export preview fixtures
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path out/build/vs2022-x64/Release/NativeIsland.exe
+          $ui = Start-Process -FilePath $exe.Path -ArgumentList '--render-previews' -Wait -PassThru
+          if ($ui.ExitCode -ne 0) { throw "Preview tests failed $($ui.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win32-previews
+          path: out/previews/
       - name: Exercise reduced-motion hover, pages and themes
         timeout-minutes: 25
         shell: pwsh
