@@ -1,5 +1,7 @@
 # NativeIsland
 
+[English](README.en.md) · [Geliştirme dalı kılavuzu](docs/competitive-utilities.md) · [Test raporu](docs/TEST_REPORT.md) · [Lisanslar](docs/THIRD_PARTY.md)
+
 Windows için yerel, açık kaynaklı Dynamic Island. C++20, Win32, Direct2D, DirectWrite ve DirectComposition kullanır; Electron veya WebView içermez.
 
 ## İndir ve kur
