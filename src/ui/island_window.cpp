@@ -567,13 +567,14 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     RECT dpi_client{};GetClientRect(window_,&dpi_client);
     renderer_.resize(dpi_client.right,dpi_client.bottom,static_cast<float>(dpi_));render();return 0;
   }
+  case WM_DEVICECHANGE:monitor_.devices_changed();return TRUE;
   case WM_POWERBROADCAST:
     if(wparam==PBT_APMSUSPEND){
       notification_module_.Suspend();
       windows_notice_queue_.clear();
       clear_windows_notice();
     }else if(wparam==PBT_APMRESUMEAUTOMATIC){
-      notification_module_.Resume();
+      monitor_.devices_changed();notification_module_.Resume();
       position();check_fullscreen();render();
     }
     return TRUE;
@@ -1201,7 +1202,8 @@ void IslandWindow::show_reminder_notice(){
 }
 void IslandWindow::notify(std::wstring text,int kind,float value){if(verification_||!config_.smart_notifications||manually_hidden_||hidden_for_fullscreen_)return;clear_windows_notice();auto now=std::chrono::steady_clock::now();if(kind==0&&!view_.notice.empty()&&view_.notice_kind!=0&&std::chrono::duration<float>(now-notice_start_).count()<.7f)return;bool merge=kind==0&&!view_.notice.empty()&&view_.notice_kind==0;view_.notice=std::move(text);view_.notice_kind=kind;view_.notice_value=value;if(!merge){view_.notice_age=0;notice_start_=now;}notice_deadline_=now+std::chrono::milliseconds(2600);SetTimer(window_,kNotice,config_.reduced_motion?2600:16,nullptr);resize_for_content();render();}
 void IslandWindow::smart_events(){
-  auto a=audio_.snapshot();
+  const auto& a=view_.audio;
+  if(a.outputs!=previous_audio_.outputs)monitor_.devices_changed();
   if(audio_baseline_){
     if(!a.error.empty()&&a.error!=previous_audio_.error)notify(a.error,5);
     else if(a.mic_available&&previous_audio_.mic_available&&a.mic_muted!=previous_audio_.mic_muted)notify(a.mic_muted?L"Mikrofon sessize alındı":L"Mikrofon yeniden açık",a.mic_muted?1:6);
@@ -1211,9 +1213,9 @@ void IslandWindow::smart_events(){
     else if(a.available&&std::lround(a.volume*100)!=std::lround(previous_audio_.volume*100))notify(std::format(L"Ses seviyesi · {:.0f}%",a.volume*100),0,a.volume);
   }
   if(a.available||a.mic_available)audio_baseline_=true;previous_audio_=a;
-  auto bluetooth=monitor_.snapshot().bluetooth_audio;
+  const auto& bluetooth=system_snapshot_.bluetooth_audio;
   if(bluetooth_baseline_&&bluetooth!=previous_bluetooth_)notify(bluetooth.empty()?L"Bluetooth ses bağlantısı kesildi":L"Bluetooth: "+bluetooth.front(),2);
-  bluetooth_baseline_=true;previous_bluetooth_=std::move(bluetooth);
+  bluetooth_baseline_=true;previous_bluetooth_=bluetooth;
   SYSTEM_POWER_STATUS power{};if(GetSystemPowerStatus(&power)&&!(power.BatteryFlag&128)&&power.BatteryLifePercent!=255){if(power.ACLineStatus==1||power.BatteryLifePercent>25)battery_warning_=0;else{int level=power.BatteryLifePercent<=10?10:power.BatteryLifePercent<=20?20:0;if(level&&(battery_warning_==0||level<battery_warning_)){battery_warning_=level;notify(std::format(L"Düşük pil · %{}",power.BatteryLifePercent),3);}}}
 }
 void IslandWindow::select_audio_output(){auto a=audio_.snapshot();if(!a.output_switch_supported){notify(L"Doğrudan çıkış seçimi desteklenmiyor",5);ShellExecuteW(nullptr,L"open",L"ms-settings:sound",nullptr,nullptr,SW_SHOWNORMAL);return;}HMENU menu=CreatePopupMenu();for(size_t i=0;i<a.outputs.size();++i)AppendMenuW(menu,MF_STRING|(a.outputs[i].id==a.output_id?MF_CHECKED:0),static_cast<UINT_PTR>(i+1),a.outputs[i].name.c_str());POINT point{};GetCursorPos(&point);outgoing_drag_=true;KillTimer(window_,kCollapseDelay);SetForegroundWindow(window_);UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,point.x,point.y,0,window_,nullptr);DestroyMenu(menu);if(choice&&choice<=a.outputs.size())audio_.output(a.outputs[choice-1].id);outgoing_drag_=false;schedule_collapse();}

@@ -52,6 +52,7 @@ std::vector<std::wstring> bluetooth_audio_devices() {
     if(SetupDiGetDevicePropertyW(devices,&info,&DEVPKEY_Device_ContainerId,&type,reinterpret_cast<BYTE*>(&container),sizeof(container),nullptr,0)&&type==DEVPROP_TYPE_GUID&&!IsEqualGUID(container,GUID_NULL))containers.push_back(container);
   }
   SetupDiDestroyDeviceInfoList(devices);
+  if(containers.empty())return names;
   ComPtr<IMMDeviceEnumerator> enumerator;ComPtr<IMMDeviceCollection> endpoints;
   if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_INPROC_SERVER,__uuidof(IMMDeviceEnumerator),reinterpret_cast<void**>(enumerator.put())))||
      FAILED(enumerator->EnumAudioEndpoints(eRender,DEVICE_STATE_ACTIVE,endpoints.put())))return names;
@@ -106,7 +107,10 @@ void SystemMonitor::run(std::stop_token stop) {
     const auto now = std::chrono::steady_clock::now();
     const double seconds = std::chrono::duration<double>(now - previous).count();
     SystemSnapshot value;
-    if(bluetooth_ticks++%10==0)bluetooth=bluetooth_audio_devices();
+    if(devices_changed_.exchange(false)||++bluetooth_ticks>=60){
+      bluetooth=bluetooth_audio_devices();
+      bluetooth_ticks=0;
+    }
     value.bluetooth_audio=bluetooth;
     value.ready=true;
     const int details=visible_.load()?details_.load():0;
@@ -153,7 +157,20 @@ void SystemMonitor::run(std::stop_token stop) {
     value.download_bytes_per_sec = net.in >= old_net.in ? static_cast<double>(net.in - old_net.in) / seconds : 0.0;
     value.upload_bytes_per_sec = net.out >= old_net.out ? static_cast<double>(net.out - old_net.out) / seconds : 0.0;
     value.adapter = net.name; value.uptime_seconds = GetTickCount64() / 1000;
-    { std::scoped_lock lock(mutex_); snapshot_ = std::move(value); }
+    {
+      std::scoped_lock lock(mutex_);
+      const double metrics[]{value.cpu_percent,value.gpu_available?value.gpu_percent:-1.,
+        value.ram_total?100.*value.ram_used/value.ram_total:-1.,
+        value.disk_total?100.*value.disk_used/value.disk_total:-1.};
+      for(size_t i=0;i<4;++i){
+        if(metrics[i]<0)continue;
+        const auto& previous_samples=snapshot_.history[i];
+        auto& samples=value.history[i];
+        std::copy(previous_samples.begin()+1,previous_samples.end(),samples.begin());
+        samples.back()=static_cast<float>(std::clamp(metrics[i],0.,100.));
+      }
+      snapshot_=std::move(value);
+    }
     old_idle = now_idle; old_kernel = now_kernel; old_user = now_user; old_net = net; previous = now;
     if (callback_) callback_();
   }

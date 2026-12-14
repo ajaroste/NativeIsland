@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -9,6 +10,7 @@
 
 namespace ni {
 struct SystemSnapshot {
+  std::array<std::array<float,24>,4> history{};
   bool ready{};
   bool gpu_available{};
   double gpu_percent{};
@@ -30,6 +32,7 @@ public:
   void start(Callback callback);
   void stop();
   SystemSnapshot snapshot() const;
+  void devices_changed(){devices_changed_=true;}
   void set_visible(bool visible){visible_=visible;}
   void set_detailed(bool detailed,bool gpu,bool disk){details_=detailed?((gpu?1:0)|(disk?2:0)):0;}
 private:
@@ -38,6 +41,7 @@ private:
   SystemSnapshot snapshot_;
   Callback callback_;
   std::jthread worker_;
+  std::atomic<bool> devices_changed_{true};
   std::atomic<bool> visible_{true};
   std::atomic<int> details_{};
 };

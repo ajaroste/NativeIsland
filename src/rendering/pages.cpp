@@ -71,8 +71,17 @@ void DCompRenderer::widgets(const SystemSnapshot& s,float w) {
     draw_text(card.name,D2D1::RectF(x+35,y+8,x+90,y+30),11,D2D1::ColorF(t.secondary));
     draw_text(card.value,D2D1::RectF(x+90,y+8,x+cw-12,y+30),card.percent<0?12.f:17.f,D2D1::ColorF(t.text),DWRITE_TEXT_ALIGNMENT_TRAILING);
     draw_text(card.detail,D2D1::RectF(x+12,y+30,x+cw-12,y+51),10,D2D1::ColorF(t.secondary));
-    box(D2D1::RectF(x+12,y+59,x+cw-12,y+63),2,t.border);
-    if(card.percent>=0)box(D2D1::RectF(x+12,y+59,x+12+(cw-24)*static_cast<float>(std::clamp(card.percent,0.,100.))/100,y+63),2,t.accent);
+    if(card.percent>=0){
+      const auto& history=s.history[id-1];
+      const float step=(cw-24)/static_cast<float>(history.size());
+      for(size_t n=0;n<history.size();++n){
+        if(history[n]<=0)continue;
+        float left=x+12+step*static_cast<float>(n);
+        box(D2D1::RectF(left,y+63-history[n]*.13f,left+step-1,y+63),.5f,t.accent,.35f);
+      }
+    }
+    box(D2D1::RectF(x+12,y+64,x+cw-12,y+66),1,t.border);
+    if(card.percent>=0)box(D2D1::RectF(x+12,y+64,x+12+(cw-24)*static_cast<float>(std::clamp(card.percent,0.,100.))/100,y+66),1,t.accent);
   }
   icon(Icon::network,20,286,18,t.accent);
   auto rate=[](double b){return b>=1048576?std::format(L"{:.1f} MB/s",b/1048576):std::format(L"{:.0f} KB/s",b/1024);};
