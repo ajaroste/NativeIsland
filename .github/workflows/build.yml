@@ -10,3 +10,57 @@ jobs:
       - run: cmake --preset vs2022-x64
       - run: cmake --build --preset release
       - run: ctest --preset release
+      - name: Validate an unsigned MSIX without changing certificate stores
+        shell: pwsh
+        run: |
+          ./installer/Build-NotificationPackage.ps1 -AppBinary out/build/vs2022-x64/Release/NativeIsland.exe
+          $hash = Get-FileHash installer/Output/NativeIsland-Notifications.msix -Algorithm SHA256
+          "$($hash.Hash)  NativeIsland-Notifications.msix" | Set-Content installer/Output/SHA256SUMS.txt -Encoding ascii
+          ./tests/package-rejection.ps1 -Package installer/Output/NativeIsland-Notifications.msix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-msix-validation-only
+          path: installer/Output/
+      - name: Measure verification mode and animated hover
+        timeout-minutes: 4
+        shell: pwsh
+        run: ./tests/measure-ci.ps1 -Exe out/build/vs2022-x64/Release/NativeIsland.exe
+      - name: Check Win32 regressions and export preview fixtures
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path out/build/vs2022-x64/Release/NativeIsland.exe
+          $ui = Start-Process -FilePath $exe.Path -ArgumentList '--render-previews' -Wait -PassThru
+          if ($ui.ExitCode -ne 0) { throw "Preview tests failed $($ui.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win32-previews
+          path: out/previews/
+      - name: Exercise reduced-motion hover, pages and themes
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path out/build/vs2022-x64/Release/NativeIsland.exe
+          $process = Start-Process -FilePath $exe.Path -ArgumentList '--stress-ui' -PassThru
+          $memory = while (!$process.WaitForExit(5000)) {
+            $process.Refresh()
+            $process.WorkingSet64
+          }
+          $stats = $memory | Measure-Object -Average -Maximum
+          "CI_ACTIVE mean_ws_MiB=$($stats.Average/1MB) max_ws_MiB=$($stats.Maximum/1MB)"
+          if ($process.ExitCode -ne 0) { throw "UI stress failed with exit code $($process.ExitCode)" }
+          $samples = Import-Csv stress-ui.csv
+          if ($samples.Count -ne 100 -or $samples[-1].cycles -ne 10000) { throw "Incomplete run" }
+          $samples | Where-Object { [int]$_.cycles % 1000 -eq 0 } | ForEach-Object { "CI_TREND cycles=$($_.cycles) handles=$($_.handles)" }
+          foreach ($column in 'handles','gdi','user') {
+            $stats = $samples | ForEach-Object { [int]$_.$column } | Measure-Object -Minimum -Maximum
+            "CI_STRESS $column first=$($samples[0].$column) last=$($samples[-1].$column) min=$($stats.Minimum) max=$($stats.Maximum)"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-stress
+          path: |
+            stress-ui.csv
+            hover-frames.csv

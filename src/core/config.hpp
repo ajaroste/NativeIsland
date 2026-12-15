@@ -1,9 +1,11 @@
 #pragma once
+#include "core/widget_slots.hpp"
 #include <filesystem>
 #include <string>
 
 namespace ni {
 struct Config {
+  WidgetSlots widgets;
   int collapsed_width{228};
   int collapsed_height{37};
   int expanded_width{465};
@@ -11,6 +13,7 @@ struct Config {
   int monitor_index{0};
   int top_gap{7};
   int horizontal_percent{50};
+  int utility_shortcut{1};
   int hotkey_key{0x49};
   int hotkey_modifiers{3}; // Ctrl + Alt
   int theme_index{0};
@@ -30,11 +33,14 @@ struct Config {
   bool hover_expand{true};
   bool clipboard_history{false};
   bool start_with_windows{false};
+  bool media_enabled{true},audio_enabled{true},monitor_enabled{true};
+  bool glass{};
   bool reduced_motion{false};
   bool smart_notifications{true};
   bool windows_notifications{false};
   bool windows_notification_content{true};
   int clipboard_ttl_minutes{30};
+  bool save_pinned_text{};
   bool expire_pinned_clips{false};
   bool reminder_notifications{true};
   int reminder_morning_hour{8};

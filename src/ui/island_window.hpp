@@ -1,4 +1,7 @@
 #pragma once
+#include "services/screen_time.hpp"
+#include "files/screenshot.hpp"
+#include "core/module.hpp"
 #include "animation/spring.hpp"
 #include "animation/animation_manager.hpp"
 #include "core/config.hpp"
@@ -9,6 +12,7 @@
 #include "ui/settings_window.hpp"
 #include "files/drop_target.hpp"
 #include "ui/search_window.hpp"
+#include "ui/utility_window.hpp"
 #include "ui/reminder_window.hpp"
 #include "ui/task_entry_window.hpp"
 #include "services/audio_favorites.hpp"
@@ -28,6 +32,7 @@ public:
   bool create(bool verification=false,bool logon=false);
   int run();
   int export_previews(const std::filesystem::path& directory);
+  int stress_ui();
   int profile_hover(const std::filesystem::path& output);
   int run_for(unsigned milliseconds);
 private:
@@ -47,6 +52,11 @@ private:
   void schedule_collapse();
   bool pointer_inside() const;
   bool point_inside_capsule(POINT client) const;
+  ScreenTime usage_;
+  bool track_usage_{};
+  void sample_usage();
+  void usage_report();
+  void show_resources();
   void show_menu(POINT point);
   void update_clipboard();
   void add_tray();
@@ -68,6 +78,7 @@ private:
   void windows_notification_events();
   void clear_windows_notice();
   WindowsNotifications windows_notifications_;
+  Module notification_module_;
   std::deque<WindowsNotice> windows_notice_queue_;
   uint32_t windows_notice_id_{};
   std::wstring windows_notice_app_id_;
@@ -82,7 +93,6 @@ private:
   POINT drag_origin_{};
   RECT island_bounds_{};
   NOTIFYICONDATAW tray_{};
-  std::vector<ClipboardEntry> clipboard_;
   bool manually_hidden_{},moving_{};
   int drag_center_{};
   bool verification_{};
@@ -100,12 +110,21 @@ private:
   std::chrono::steady_clock::time_point notice_start_{};
   std::chrono::steady_clock::time_point notice_deadline_{};
   SearchWindow search_;
+  UtilityWindow utilities_;
+  FilePreview preview_;
+  Screenshot screenshot_;
+  std::vector<std::wstring> blocked_sources_;
+  void load_clipboard_exclusions();
+  bool vault_enabled_{};
+  void save_pins();
+  void bind_utilities();
+  bool utility_hotkey_{};
+  void open_utilities();
   ReminderStore reminders_;
   GoogleCalendarService google_calendar_;
   ReminderWindow reminder_window_;
   std::deque<ReminderNotice> reminder_notices_;
   bool reminder_summary_open_{};
-  uint64_t clipboard_revision_{},view_clipboard_revision_{~0ull};
   void toggle_hidden();
   ViewModel view_;
   AnimationManager animation_;
@@ -116,6 +135,8 @@ private:
   bool waves_running_{};
   int planned_height_{},planned_width_{};
   std::chrono::steady_clock::time_point wave_start_{},wave_frame_{};
+  Module monitor_module_,media_module_,audio_module_;
+  void sync_services();
   int pressed_hit_{-1};
   std::chrono::steady_clock::time_point page_transition_{};
 };

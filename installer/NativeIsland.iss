@@ -17,6 +17,7 @@ SolidCompression=yes
 [Files]
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\LUCIDE-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\docs\licenses\PixelPerch.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\google-calendar-setup.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\tasks-and-sound.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppBinary}"; DestDir: "{app}"; Flags: ignoreversion

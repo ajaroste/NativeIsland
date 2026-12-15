@@ -1,5 +1,7 @@
 # NativeIsland
 
+[English](README.en.md) · [Geliştirme dalı kılavuzu](docs/competitive-utilities.md) · [Test raporu](docs/TEST_REPORT.md) · [Lisanslar](docs/THIRD_PARTY.md)
+
 Windows için yerel, açık kaynaklı Dynamic Island. C++20, Win32, Direct2D, DirectWrite ve DirectComposition kullanır; Electron veya WebView içermez.
 
 ## İndir ve kur
@@ -35,6 +37,10 @@ Get-FileHash .\NativeIsland-Kurulum.exe -Algorithm SHA256
 - Monitör seçimi, yatay konum, Windows başlangıcında açılma ve gizle/göster kısayolu.
 
 ![NativeIsland görev paneli; örnek veriler](assets/screenshots/tasks.png)
+
+## Hızlı araçlar (geliştirme dalı)
+
+Sistem tepsisi/ada sağ tık menüsünden **Hızlı araçlar** veya `Ctrl+Alt+Space` ile açılır (kısayol başka uygulamada kayıtlıysa menüyü kullan). Başlat menüsündeki masaüstü kısayollarını arar; genel dosya indeksleme veya tüm Store uygulamalarını listeleme henüz yoktur. Yerel notu açıkça Kaydet veya Ctrl+S ile kaydeder, temel aritmetik hesaplar, 1–180 dakikalık zamanlayıcı çalıştırır ve Windows Wi-Fi/Bluetooth/ekran/ses ayarlarını açar. Not düz UTF-8 olarak yerelde saklanır, şifreli değildir. Zamanlayıcı pencere gizliyken çalışır, uygulama kapatılınca sıfırlanır. Windows görev çubuğunu değiştirmez.
 
 ## Google ve bildirim kurulumu
 

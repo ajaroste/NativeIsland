@@ -1,3 +1,7 @@
+#include "ui/strings.hpp"
+#include "services/app_resources.hpp"
+#include "services/clip_vault.hpp"
+#include "services/radio_control.hpp"
 #include "ui/island_window.hpp"
 #include "core/layout.hpp"
 #include <windowsx.h>
@@ -22,7 +26,7 @@ namespace {
 constexpr wchar_t kClassName[] = L"NativeIslandOverlay";
 constexpr UINT kTelemetry = WM_APP + 1, kTray = WM_APP + 2, kCalendar=WM_APP+3, kAnimate = 1, kFullscreen = 2, kCollapseDelay = 3, kPageFade = 4, kAutoExit=5,kWaves=6,kNotice=7,kReminders=8,kReminderDelivery=9;
 enum : WPARAM { SystemChanged, MediaChanged, AudioChanged, AppsChanged };
-enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders };
+enum : UINT { CmdToggle = 100, CmdHover, CmdClipboard, CmdStartup, CmdClearFiles, CmdExit, CmdPlay, CmdPrev, CmdNext,CmdHide,CmdSettings,CmdReminders,CmdUtilities,CmdDesktop,CmdActive,CmdRegion,CmdWifi,CmdBluetooth,CmdPlayer,CmdResources,CmdUsage,CmdReport,CmdChatGPT,CmdCopilot,CmdGemini };
 constexpr UINT kWindowsNotifications=10;
 struct MonitorSelect { int requested{}; int non_primary{1}; HMONITOR result{}; };
 BOOL CALLBACK monitor_at_index(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
@@ -41,7 +45,7 @@ int dip_to_px(int dip, UINT dpi) { return layout::scale_dip(dip, dpi); }
 IslandWindow::IslandWindow(HINSTANCE instance) : instance_(instance), config_(Config::load()) {
   view_.page=static_cast<Page>(config_.remember_page?config_.last_page:0);
 }
-IslandWindow::~IslandWindow() { reminder_window_.close();google_calendar_.stop();search_.close();audio_.stop();settings_.close();apps_.stop();monitor_.stop(); media_.stop(); remove_tray(); }
+IslandWindow::~IslandWindow() { utilities_.close();reminder_window_.close();google_calendar_.stop();search_.close();audio_.stop();settings_.close();apps_.stop();monitor_.stop(); media_.stop(); remove_tray(); }
 
 bool IslandWindow::create(bool verification,bool logon) {
   verification_=verification;
@@ -69,7 +73,15 @@ bool IslandWindow::create(bool verification,bool logon) {
   if(FAILED(RegisterDragDrop(window_,drop_target_))){drop_target_->Release();drop_target_=nullptr;DragAcceptFiles(window_,TRUE);}
   add_tray();
   if(!verification&&config_.hotkey_key&&!RegisterHotKey(window_,1,config_.hotkey_modifiers|MOD_NOREPEAT,config_.hotkey_key))MessageBoxW(window_,L"Gizleme kısayolu başka bir uygulama tarafından kullanılıyor. Ayarlardan farklı bir kısayol seçin.",L"NativeIsland",MB_OK|MB_ICONWARNING);
-  if (config_.clipboard_history&&!verification) AddClipboardFormatListener(window_);
+  if(!verification)bind_utilities();
+  if(config_.clipboard_history&&!verification){load_clipboard_exclusions();if(config_.clipboard_history)AddClipboardFormatListener(window_);}
+  if(!verification&&config_.clipboard_history&&config_.save_pinned_text){
+    vault_enabled_=clip_vault::load(Config::path().parent_path()/L"pinned.dat",view_.clipboard);
+    if(!vault_enabled_){
+      config_.save_pinned_text=false;
+      MessageBoxW(window_,L"Sabit metinler okunamadı. Önceki dosya korundu.",L"NativeIsland",MB_ICONWARNING);
+    }
+  }
   if(!verification)reminders_.load();
   update_theme();
   update_reminder_view();
@@ -77,12 +89,33 @@ bool IslandWindow::create(bool verification,bool logon) {
   planned_height_=config_.collapsed_height;
   resize_for_content();
   ShowWindow(window_, SW_SHOWNOACTIVATE); render();
-  monitor_.start([hwnd = window_] { PostMessageW(hwnd, kTelemetry, SystemChanged, 0); });
-  media_.start([hwnd = window_] { PostMessageW(hwnd, kTelemetry, MediaChanged, 0); });
-  audio_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,AudioChanged,0);});
+  monitor_module_.Initialize([this]{
+    monitor_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,SystemChanged,0);});
+    return true;
+  },[this]{monitor_.stop();system_snapshot_={};bluetooth_baseline_=false;});
+  media_module_.Initialize([this]{
+    media_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,MediaChanged,0);});
+    return true;
+  },[this]{media_.stop();media_snapshot_={};});
+  audio_module_.Initialize([this]{
+    audio_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,AudioChanged,0);});
+    return true;
+  },[this]{audio_.stop();view_.audio={};previous_audio_={};audio_baseline_=false;});
+  sync_services();
   apps_.start([hwnd=window_]{PostMessageW(hwnd,kTelemetry,AppsChanged,0);},!verification);
   google_calendar_.start(reminders_,[hwnd=window_]{PostMessageW(hwnd,kCalendar,0,0);},!verification);
-  if(!verification){windows_notifications_.enable(config_.windows_notifications);SetTimer(window_,kWindowsNotifications,1000,nullptr);SetTimer(window_,kReminders,30000,nullptr);PostMessageW(window_,kCalendar,0,0);}
+  if(!verification){
+    notification_module_.Initialize([this]{
+      windows_notifications_.enable(true);
+      return SetTimer(window_,kWindowsNotifications,1000,nullptr)!=0;
+    },[this]{
+      KillTimer(window_,kWindowsNotifications);
+      windows_notifications_.enable(false);
+    });
+    if(config_.windows_notifications)notification_module_.Start();
+    SetTimer(window_,kReminders,30000,nullptr);
+    PostMessageW(window_,kCalendar,0,0);
+  }
   if(verification){wchar_t executable[2048]{};GetModuleFileNameW(nullptr,executable,2048);apps_.add(executable);}
   SetTimer(window_, kFullscreen, 1000, nullptr);
   if(logon)diagnostic("logon-ui-ready");
@@ -94,15 +127,64 @@ int IslandWindow::run() {
   MSG message{};
   for(;;){
     HANDLE frame=pending_frame();
-    DWORD ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
-    if(frame&&ready==WAIT_OBJECT_0)animate(true);
+    // A missing DXGI signal must not leave an opening or closing island stuck.
+    // Present remains nonblocking. No periodic wakeups when there is no frame.
+    DWORD ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,frame?48:INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+    if(frame&&(ready==WAIT_OBJECT_0||ready==WAIT_TIMEOUT))animate(true);
     while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
       if(message.message==WM_QUIT)return static_cast<int>(message.wParam);
-      if(!settings_.translate(message)&&!reminder_window_.translate(message)&&!task_entry_.translate(message)){TranslateMessage(&message);DispatchMessageW(&message);}
+      if(!settings_.translate(message)&&!reminder_window_.translate(message)&&!task_entry_.translate(message)&&!utilities_.translate(message)){TranslateMessage(&message);DispatchMessageW(&message);}
     }
   }
 }
 int IslandWindow::run_for(unsigned milliseconds){SetTimer(window_,kAutoExit,milliseconds,nullptr);return run();}
+
+int IslandWindow::stress_ui(){
+  KillTimer(window_,kFullscreen);
+  config_=Config{};
+  config_.reduced_motion=true;
+  config_.hover_expand=true;
+  config_.auto_collapse=false;
+  set_expanded(false);
+  std::ofstream log("stress-ui.csv");
+  if(!log)return 60;
+  log<<"cycles,handles,gdi,user\n";
+  auto flush=[&](){
+    MSG message{};
+    while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
+      if(message.message==WM_QUIT)return false;
+      TranslateMessage(&message);
+      DispatchMessageW(&message);
+    }
+    if(auto frame=pending_frame()){
+      if(WaitForSingleObject(frame,2000)!=WAIT_OBJECT_0)return false;
+      animate(true);
+    }
+    return IsWindow(window_)!=FALSE;
+  };
+  for(int i=0;i<10000;++i){
+    if(i%10==0){
+      view_.page=static_cast<Page>((i/10+1)%8);
+      config_.theme_index=(i/10+1)%6;
+      config_.glass=(i/10)%2!=0;
+      update_theme();
+    }
+    SendMessageW(window_,WM_MOUSEMOVE,0,MAKELPARAM(50,20));
+    if(!flush()||state_!=State::expanded)return 61;
+    SendMessageW(window_,WM_MOUSELEAVE,0,0);
+    set_expanded(false);
+    if(!flush()||state_!=State::collapsed)return 62;
+    if((i+1)%100==0){
+      DWORD count{};
+      auto process=GetCurrentProcess();
+      if(!GetProcessHandleCount(process,&count))return 63;
+      log<<i+1<<','<<count<<','<<GetGuiResources(process,GR_GDIOBJECTS)
+         <<','<<GetGuiResources(process,GR_USEROBJECTS)<<std::endl;
+      if(!log)return 64;
+    }
+  }
+  return 0;
+}
 
 int IslandWindow::profile_hover(const std::filesystem::path& output) {
   using Clock = FrameTimings::Clock;
@@ -146,9 +228,9 @@ int IslandWindow::profile_hover(const std::filesystem::path& output) {
           frame_timings=&sample;
           HANDLE frame=pending_frame();
           const auto waiting=Clock::now();
-          const auto ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,10,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+          const auto ready=MsgWaitForMultipleObjectsEx(frame?1:0,frame?&frame:nullptr,frame?48:10,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
           if(frame)sample.pacing+=std::chrono::duration<double,std::milli>(Clock::now()-waiting).count();
-          if(frame&&ready==WAIT_OBJECT_0)animate(true);
+          if(frame&&(ready==WAIT_OBJECT_0||ready==WAIT_TIMEOUT))animate(true);
           MSG message{};
           while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
             TranslateMessage(&message);DispatchMessageW(&message);
@@ -167,7 +249,13 @@ int IslandWindow::profile_hover(const std::filesystem::path& output) {
           last=now;sample={};measuring=animation_.active();
         }
         if(phase%2==0&&pass!=3){
-          if(state_!=State::expanded||animation_.active())return 5;
+          if(state_!=State::expanded||animation_.active()){
+            std::ofstream failure("hover-failure.txt");
+            failure<<"shape="<<shape<<" pass="<<pass<<" state="<<static_cast<int>(state_)
+                   <<" animation="<<animation_.active()<<" frame_pending="<<frame_pending_
+                   <<" width="<<width_.value()<<" height="<<height_.value();
+            return 5;
+          }
           const auto& targets=renderer_.hit_targets();
           const auto settings=std::find_if(targets.begin(),targets.end(),[](const auto& target){
             return target.action==Action::settings;
@@ -217,13 +305,13 @@ int IslandWindow::export_previews(const std::filesystem::path& directory) {
   settings_.open(instance_,window_,config_,[&]{++settings_changes;},&google_calendar_);
   HWND settings_hwnd=owned_window(L"NativeIslandSettings");if(!settings_hwnd)return 29;
   Config settings_before=config_;
-  for(int page=0;page<6;++page){int before=settings_changes;SendMessageW(settings_hwnd,WM_COMMAND,MAKEWPARAM(280+page,BN_CLICKED),0);pump(40);if(settings_changes!=before)return 40;
+  for(int page=0;page<8;++page){int before=settings_changes;SendMessageW(settings_hwnd,WM_COMMAND,MAKEWPARAM(280+page,BN_CLICKED),0);pump(40);if(settings_changes!=before)return 40;
     if(!settings_.capture_preview(directory/(L"settings-"+std::to_wstring(page)+L".png")))return 40;
     if(IsWindowVisible(GetDlgItem(settings_hwnd,273))!=(page==3)||IsWindowVisible(GetDlgItem(settings_hwnd,200))!=(page==0))return 40;
   }
   if(!GetDlgItem(settings_hwnd,273)||!GetDlgItem(settings_hwnd,277)||IsWindowEnabled(GetDlgItem(settings_hwnd,274)))return 40;
-  for(int id:{256,250,262,271,300}){
-    SendMessageW(settings_hwnd,WM_COMMAND,MAKEWPARAM(id==300?280:id==262?282:281,BN_CLICKED),0);
+  for(int id:{256,250,262,271,300,310,320}){
+    SendMessageW(settings_hwnd,WM_COMMAND,MAKEWPARAM(id==320?286:id==300?280:(id==262||id==310)?282:281,BN_CLICKED),0);
     HWND combo=GetDlgItem(settings_hwnd,id);if(!combo)return 29;
     const int changes_before=settings_changes;
     SendMessageW(combo,CB_SHOWDROPDOWN,TRUE,0);pump(50);position();check_fullscreen();
@@ -236,7 +324,7 @@ int IslandWindow::export_previews(const std::filesystem::path& directory) {
       int before=settings_changes;SendMessageW(combo,CB_SETCURSEL,selection,0);
       SendMessageW(settings_hwnd,WM_COMMAND,MAKEWPARAM(id,CBN_SELCHANGE),reinterpret_cast<LPARAM>(combo));
       int expected=id==262?std::array{0,5,15,30,60,120,1440}[selection]:selection;
-      int actual=id==300?config_.island_shape:id==256?config_.animation_style:id==250?config_.monitor_index:id==271?config_.reminder_morning_hour:config_.clipboard_ttl_minutes;
+      int actual=id==320?config_.widgets.slots[0]:id==310?config_.utility_shortcut:id==300?config_.island_shape:id==256?config_.animation_style:id==250?config_.monitor_index:id==271?config_.reminder_morning_hour:config_.clipboard_ttl_minutes;
       if(actual!=expected||settings_changes!=before+1||SendMessageW(combo,CB_GETCURSEL,0,0)!=selection)return 34;
     }
   }
@@ -290,7 +378,7 @@ int IslandWindow::export_previews(const std::filesystem::path& directory) {
     MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
   }
   SystemSnapshot system=monitor_.snapshot();MediaSnapshot media=media_.snapshot();
-  ViewModel view;view.files=view_.files;view.clipboard=clipboard_;view.applications=apps_.snapshot();
+  ViewModel view;view.files=view_.files;view.clipboard=view_.clipboard;view.applications=apps_.snapshot();
   view.audio=audio_.snapshot();
   Reminder reminder;reminder.id=L"fixture:1";reminder.title=L"Proje toplantısı";reminder.start=reminder_now();reminder.end=reminder.start+3600;
   view.reminders={reminder};reminder.id=L"fixture:2";reminder.title=L"Fatura ödeme";reminder.all_day=true;view.reminders.push_back(reminder);
@@ -422,6 +510,27 @@ int IslandWindow::export_previews(const std::filesystem::path& directory) {
   config_.reduced_motion=true;config_.pin_on_click=false;set_expanded(true,true);if(state_==State::pinned)return 19;
   config_.pin_on_click=true;set_expanded(true,true);if(state_!=State::pinned)return 20;
   report<<"PASS click-to-pin setting gates pinned state\n";
+  config_.monitor_enabled=config_.media_enabled=config_.audio_enabled=false;
+  sync_services();
+  if(monitor_module_.running()||audio_module_.running()||media_module_.running())return 114;
+  config_.monitor_enabled=config_.media_enabled=config_.audio_enabled=true;
+  sync_services();
+  if(!monitor_module_.running()||!audio_module_.running()||!media_module_.running())return 115;
+  report<<"PASS service disable and restart\n";
+  // Exercise resource recreation without resetting the runner's display driver.
+  renderer_.discard_device();
+  RECT client{};
+  GetClientRect(window_,&client);
+  if(FAILED(renderer_.initialize(window_,client.right,client.bottom,static_cast<float>(dpi_))))return 108;
+  if(FAILED(renderer_.render(system,media,view)))return 109;
+  SendMessageW(window_,WM_POWERBROADCAST,PBT_APMSUSPEND,0);
+  SendMessageW(window_,WM_POWERBROADCAST,PBT_APMRESUMEAUTOMATIC,0);
+  SendMessageW(window_,WM_DISPLAYCHANGE,32,0);
+  for(auto scale:{96,120,144,192,96}){
+    SendMessageW(window_,WM_DPICHANGED,MAKELONG(scale,scale),0);
+    if(dpi_!=scale||!IsWindow(window_))return 110;
+  }
+  report<<"PASS renderer recreation, simulated power, display and DPI messages\n";
   DestroyWindow(window_);return 0;
 }
 
@@ -438,16 +547,17 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
   switch (message) {
   case WM_ENTERMENULOOP:menu_active_=true;KillTimer(window_,kCollapseDelay);return 0;
   case WM_EXITMENULOOP:menu_active_=false;schedule_collapse();return 0;
-  case WM_HOTKEY:if(wparam==1)toggle_hidden();return 0;
+  case WM_HOTKEY:if(wparam==1)toggle_hidden();else if(wparam==2)open_utilities();return 0;
   case WM_ERASEBKGND: return 1;
   case WM_PAINT: { PAINTSTRUCT ps{}; BeginPaint(window_, &ps); EndPaint(window_, &ps); if(!animation_.active())render(); return 0; }
+  case FilePreview::ready:preview_.present(window_);return 0;
   case kTelemetry:
     {
       FrameSection data(&FrameTimings::data);
       switch(wparam){
-        case SystemChanged:system_snapshot_=monitor_.snapshot();break;
-        case MediaChanged:media_snapshot_=media_.snapshot();break;
-        case AudioChanged:view_.audio=audio_.snapshot();audio_favorites_.apply(view_.audio);break;
+        case SystemChanged:if(!monitor_module_.running())return 0;system_snapshot_=monitor_.snapshot();break;
+        case MediaChanged:if(!media_module_.running())return 0;media_snapshot_=media_.snapshot();break;
+        case AudioChanged:if(!audio_module_.running())return 0;view_.audio=audio_.snapshot();audio_favorites_.apply(view_.audio);break;
         case AppsChanged:view_.applications=apps_.snapshot();break;
       }
       if(wparam==SystemChanged||wparam==AudioChanged)smart_events();
@@ -455,7 +565,13 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     }
     render();return 0;
   case kCalendar:view_.google=google_calendar_.snapshot();reminder_events();resize_for_content();render();return 0;
+  case Screenshot::ready:screenshot_.finish(window_);return 0;
   case WM_TIMER:
+    if(wparam==11||wparam==12){
+      KillTimer(window_,wparam);
+      screenshot_.take(window_,wparam==12);
+      return 0;
+    }
     if(wparam==kWindowsNotifications){windows_notification_events();return 0;}
     if(wparam==kReminders){reminder_events();render();return 0;}
     if(wparam==kReminderDelivery){KillTimer(window_,kReminderDelivery);show_reminder_notice();return 0;}
@@ -469,7 +585,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
       render();return 0;
     }
     if (wparam == kAnimate) animate();
-    else if (wparam == kFullscreen){check_fullscreen();smart_events();if(expire_clipboard(clipboard_,GetTickCount64(),config_.clipboard_ttl_minutes,config_.expire_pinned_clips)){++clipboard_revision_;view_.scroll=0;resize_for_content();render();}}
+    else if (wparam == kFullscreen){sample_usage();check_fullscreen();smart_events();if(expire_clipboard(view_.clipboard,GetTickCount64(),config_.clipboard_ttl_minutes,config_.expire_pinned_clips)){view_.scroll=0;resize_for_content();render();}}
     else if (wparam == kPageFade) {
       view_.page_opacity=std::clamp(std::chrono::duration<float>(std::chrono::steady_clock::now()-page_transition_).count()/.2f,0.f,1.f);
       render();if(view_.page_opacity>=1)KillTimer(window_,kPageFade);
@@ -483,6 +599,8 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     animation_.cancel();KillTimer(window_,kAnimate);
     dpi_ = HIWORD(wparam);
     const bool open = expanded_;
+    if(state_==State::expanding||state_==State::collapsing)
+      state_=open?State::expanded:State::collapsed;
     width_.reset(static_cast<float>(dip_to_px(open ? config_.expanded_width : config_.collapsed_width, dpi_)));
     height_.reset(static_cast<float>(dip_to_px(open ? expanded_height() : config_.collapsed_height, dpi_)));
     if(open)width_.reset(static_cast<float>(dip_to_px(std::max(500,config_.expanded_width),dpi_)));
@@ -490,7 +608,22 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     RECT dpi_client{};GetClientRect(window_,&dpi_client);
     renderer_.resize(dpi_client.right,dpi_client.bottom,static_cast<float>(dpi_));render();return 0;
   }
-  case WM_DISPLAYCHANGE: position(); return 0;
+  case WM_DEVICECHANGE:monitor_.devices_changed();return TRUE;
+  case WM_POWERBROADCAST:
+    if(wparam==PBT_APMSUSPEND){
+      notification_module_.Suspend();
+      media_module_.Suspend();audio_module_.Suspend();monitor_module_.Suspend();
+      update_media_animation();
+      windows_notice_queue_.clear();
+      clear_windows_notice();
+    }else if(wparam==PBT_APMRESUMEAUTOMATIC){
+      monitor_.devices_changed();notification_module_.Resume();
+      monitor_module_.Resume();media_module_.Resume();audio_module_.Resume();
+      sync_services();
+      position();check_fullscreen();render();
+    }
+    return TRUE;
+  case WM_DISPLAYCHANGE: position();render();return 0;
   case WM_SETTINGCHANGE: apply_settings(); return 0;
   case WM_NCHITTEST: {
     POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)}; ScreenToClient(window_, &point);
@@ -520,7 +653,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
   case WM_MOUSELEAVE:
     pointer_over_ = false; if(view_.hovered!=-1){view_.hovered=-1;render();}schedule_collapse(); return 0;
   case WM_MOUSEWHEEL: {
-    size_t count=view_.page==Page::sound?view_.audio.sessions.size():view_.page==Page::tasks?view_.google.tasks.size():view_.page==Page::files?view_.files.size():view_.page==Page::clipboard?clipboard_matches(clipboard_,view_.clipboard_query).size():view_.page==Page::applications?view_.applications.size():view_.page==Page::reminders?view_.reminders.size():0;
+    size_t count=view_.page==Page::sound?view_.audio.sessions.size():view_.page==Page::tasks?view_.google.tasks.size():view_.page==Page::files?view_.files.size():view_.page==Page::clipboard?clipboard_matches(view_.clipboard,view_.clipboard_query).size():view_.page==Page::applications?view_.applications.size():view_.page==Page::reminders?view_.reminders.size():0;
     size_t step=view_.page==Page::applications?4:1;
     if(GET_WHEEL_DELTA_WPARAM(wparam)<0 && view_.scroll+step<count)view_.scroll+=step;
     else if(GET_WHEEL_DELTA_WPARAM(wparam)>0)view_.scroll=view_.scroll>=step?view_.scroll-step:0;
@@ -564,6 +697,32 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (LOWORD(wparam)) {
     case CmdHide:toggle_hidden();break;
     case CmdReminders:open_reminders();break;
+    case CmdChatGPT:case CmdCopilot:case CmdGemini:{
+      // An explicit click opens a fixed HTTPS URL. No query, selection or clipboard data is sent.
+      auto url=LOWORD(wparam)==CmdChatGPT?L"https://chatgpt.com/":
+        LOWORD(wparam)==CmdCopilot?L"https://copilot.microsoft.com/":L"https://gemini.google.com/";
+      if(reinterpret_cast<INT_PTR>(ShellExecuteW(window_,L"open",url,nullptr,nullptr,SW_SHOWNORMAL))<=32)
+        MessageBeep(MB_ICONWARNING);
+      break;
+    }
+    case CmdUsage:
+      if(track_usage_){track_usage_=false;usage_.clear();}
+      else if(!verification_&&MessageBoxW(window_,L"Ön plandaki uygulama adları ve etkin süreleri yalnız bu oturumda bellekte tutulsun mu? Kapatınca tüm sayaçlar silinir.",L"Uygulama kullanımı",MB_YESNO|MB_DEFBUTTON2)==IDYES)
+        track_usage_=true;
+      break;
+    case CmdReport:if(track_usage_)usage_report();break;
+    case CmdResources:show_resources();break;
+    case CmdPlayer:media_.cycle_player();break;
+    case CmdWifi:case CmdBluetooth:change_radio(window_,LOWORD(wparam)==CmdWifi);break;
+    case CmdDesktop:case CmdActive:
+      KillTimer(window_,11);KillTimer(window_,12);
+      if(!SetTimer(window_,LOWORD(wparam)==CmdActive?12:11,3000,nullptr))MessageBeep(MB_ICONWARNING);
+      break;
+    case CmdRegion:
+      if(reinterpret_cast<INT_PTR>(ShellExecuteW(window_,L"open",L"ms-screenclip:",nullptr,nullptr,SW_SHOWNORMAL))<=32)
+        MessageBoxW(window_,L"Windows ekran alıntısı aracı kullanılamıyor.",L"NativeIsland",MB_ICONWARNING);
+      break;
+    case CmdUtilities:open_utilities();break;
     case CmdSettings:settings_.open(instance_,window_,config_,[this]{apply_settings();},&google_calendar_,&windows_notifications_);break;
     case CmdToggle:
       if (state_ == State::pinned) { state_ = State::expanded; set_expanded(false); }
@@ -575,7 +734,7 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
       break;
     case CmdClipboard:
       config_.clipboard_history = !config_.clipboard_history;
-      if (config_.clipboard_history) AddClipboardFormatListener(window_); else { RemoveClipboardFormatListener(window_); clipboard_.clear();++clipboard_revision_;view_.clipboard_query.clear();search_.close(); }
+      if(config_.clipboard_history){load_clipboard_exclusions();if(config_.clipboard_history)AddClipboardFormatListener(window_);}else { RemoveClipboardFormatListener(window_);config_.save_pinned_text=false;save_pins();view_.clipboard.clear();view_.clipboard_query.clear();search_.close(); }
       config_writer_.enqueue(config_); render(); break;
     case CmdStartup: config_.start_with_windows = !config_.start_with_windows; if (!set_startup(config_.start_with_windows)) config_.start_with_windows = !config_.start_with_windows; config_writer_.enqueue(config_); break;
     case CmdClearFiles: view_.files.clear();resize_for_content();render(); break;
@@ -592,6 +751,9 @@ LRESULT IslandWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     else if (LOWORD(lparam) == WM_RBUTTONUP) { POINT p{}; GetCursorPos(&p); show_menu(p); }
     return 0;
   case WM_DESTROY:
+    notification_module_.Dispose();
+    media_module_.Dispose();audio_module_.Dispose();monitor_module_.Dispose();
+    utilities_.close();UnregisterHotKey(window_,2);
     task_entry_.close();
     reminder_window_.close();google_calendar_.stop();
     search_.close();audio_.stop();
@@ -610,6 +772,9 @@ void IslandWindow::update_theme() {
                  L"AppsUseLightTheme",RRF_RT_REG_DWORD,nullptr,&light,&size);
     index=light?5:0;
   }
+  HIGHCONTRASTW contrast{sizeof(contrast)};
+  view_.glass=config_.glass&&SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0)&&
+    !(contrast.dwFlags&HCF_HIGHCONTRASTON);
   view_.theme=theme_for(index,config_.custom_accent);
 }
 
@@ -629,13 +794,12 @@ HANDLE IslandWindow::pending_frame() const {
 }
 
 void IslandWindow::render() {
+  audio_.set_mixer_visible(expanded_&&view_.page==Page::sound&&!manually_hidden_&&!hidden_for_fullscreen_);
+  view_.widgets=config_.widgets;
+  monitor_.set_detailed(expanded_&&view_.page==Page::widgets,view_.widgets.contains(2),view_.widgets.contains(4));
   renderer_.invalidate_page();
   view_.opacity=config_.opacity_percent/100.f;
   view_.clipboard_enabled=config_.clipboard_history;
-  if(view_clipboard_revision_!=clipboard_revision_){
-    view_.clipboard=clipboard_;
-    view_clipboard_revision_=clipboard_revision_;
-  }
   view_.reduced_motion=config_.reduced_motion;
   view_.island_shape=config_.island_shape;
   view_.shadow=config_.shadow_percent/100.f;
@@ -665,6 +829,9 @@ void IslandWindow::set_expanded(bool expanded, bool pin) {
   pin=pin&&config_.pin_on_click;
   KillTimer(window_, kCollapseDelay);
   expanded_ = expanded;
+  audio_.set_mixer_visible(expanded_&&view_.page==Page::sound&&!manually_hidden_&&!hidden_for_fullscreen_);
+  view_.widgets=config_.widgets;
+  monitor_.set_detailed(expanded_&&view_.page==Page::widgets,view_.widgets.contains(2),view_.widgets.contains(4));
   const bool toast=!view_.notice.empty()&&view_.notice_kind==8;
   const auto notice_size=compact_notice_size(view_.notice_app,view_.notice_title,view_.notice_body,static_cast<bool>(view_.notice_portrait));
   view_.height=static_cast<float>(expanded_height());
@@ -754,7 +921,7 @@ bool IslandWindow::pointer_inside() const {
 int IslandWindow::expanded_height()const {
   const bool bluetooth=!system_snapshot_.bluetooth_audio.empty();
   const size_t count=view_.page==Page::sound?view_.audio.sessions.size():view_.page==Page::tasks?view_.google.tasks.size():view_.page==Page::reminders?view_.reminders.size():view_.page==Page::applications?view_.applications.size():view_.files.size();
-  const auto clips=view_.page==Page::clipboard?clipboard_matches(clipboard_,view_.clipboard_query).size():0;
+  const auto clips=view_.page==Page::clipboard?clipboard_matches(view_.clipboard,view_.clipboard_query).size():0;
   return page_height(view_.page,count,clips,config_.clipboard_history,bluetooth)+(view_.notice.empty()?0:34);
 }
 void IslandWindow::resize_for_content(){
@@ -767,6 +934,7 @@ void IslandWindow::resize_for_content(){
   if(planned_height_!=h||planned_width_!=w)set_expanded(false);
 }
 void IslandWindow::update_media_animation() {
+  audio_.set_mixer_visible(expanded_&&view_.page==Page::sound&&!manually_hidden_&&!hidden_for_fullscreen_);
   const bool visible=!manually_hidden_&&!hidden_for_fullscreen_&&(!expanded_||view_.page==Page::media);
   wave_target_=media_snapshot_.available&&media_snapshot_.playing?1.f:0.f;
   if(!visible||config_.reduced_motion){KillTimer(window_,kWaves);waves_running_=false;view_.wave_mix=wave_target_;return;}
@@ -789,20 +957,116 @@ void IslandWindow::add_application() {
   outgoing_drag_=false;schedule_collapse();
 }
 
+void IslandWindow::bind_utilities(){
+  constexpr UINT mods[]{0,MOD_CONTROL|MOD_ALT,MOD_ALT,MOD_CONTROL|MOD_SHIFT};
+  if(utility_hotkey_)UnregisterHotKey(window_,2);
+  utility_hotkey_=config_.utility_shortcut!=0 &&
+    RegisterHotKey(window_,2,mods[config_.utility_shortcut]|MOD_NOREPEAT,VK_SPACE)!=FALSE;
+}
+void IslandWindow::open_utilities(){utilities_.open(instance_,window_,[this]{notify(L"Zamanlayıcı tamamlandı",5);MessageBeep(MB_OK);});}
+
+namespace {
+int64_t local_day(){
+  SYSTEMTIME local{};
+  GetLocalTime(&local);
+  FILETIME raw{};
+  SystemTimeToFileTime(&local,&raw);
+  ULARGE_INTEGER time{};
+  time.HighPart=raw.dwHighDateTime;time.LowPart=raw.dwLowDateTime;
+  return time.QuadPart/864000000000ULL;
+}
+}
+void IslandWindow::sample_usage(){
+  if(!track_usage_||verification_)return;
+  LASTINPUTINFO idle{sizeof(idle)};
+  if(!GetLastInputInfo(&idle)||GetTickCount()-idle.dwTime>60000)return;
+  HWND foreground=GetForegroundWindow();
+  if(!foreground)return;
+  DWORD pid{};
+  if(!GetWindowThreadProcessId(foreground,&pid)||!pid||pid==GetCurrentProcessId())return;
+  ScopedProcess process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid)};
+  wchar_t path[4096]{};
+  DWORD n=4096;
+  if(!process.handle||!QueryFullProcessImageNameW(process.handle,0,path,&n))return;
+  auto filename=wcsrchr(path,L'\\');
+  if(filename&&_wcsicmp(filename+1,L"LockApp.exe"))usage_.record(local_day(),filename+1);
+}
+void IslandWindow::usage_report(){
+  ClipboardEntry report;
+  report.text=L"Ön plan · Bu oturumda yaklaşık etkin süre\nBugün / Son 7 gün\n\n";
+  for(auto& row:usage_.rows(local_day()))
+    report.text+=std::format(L"{}   {} sn / {} sn\n",row.app,row.today,row.week);
+  show_clipboard_preview(instance_,window_,report,L"Uygulama kullanımı");
+}
+
+void IslandWindow::show_resources(){
+  auto rows=resource_snapshot();
+  if(rows.empty()){MessageBoxW(window_,L"Uygun uygulama bulunamadı.",L"NativeIsland",MB_ICONINFORMATION);return;}
+  auto menu=CreatePopupMenu();
+  if(!menu)return;
+  AppendMenuW(menu,MF_GRAYED,0,L"Bellek · Pencereyi kapatmak için seçin");
+  for(size_t i=0;i<std::min<size_t>(rows.size(),15);++i){
+    auto label=std::format(L"{}   ·   {:.1f} MiB   ·   PID {}",rows[i].name,rows[i].working_set/1048576.,rows[i].pid);
+    AppendMenuW(menu,MF_STRING,i+1,label.c_str());
+  }
+  POINT point{};
+  GetCursorPos(&point);
+  SetForegroundWindow(window_);
+  auto choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window_,nullptr);
+  DestroyMenu(menu);
+  if(choice<=0||static_cast<size_t>(choice)>rows.size())return;
+  auto& row=rows[choice-1];
+  auto prompt=std::format(L"{} (PID {}) penceresine kapatma isteği gönderilsin mi? Kaydedilmemiş çalışmalar etkilenebilir.",row.name,row.pid);
+  if(MessageBoxW(window_,prompt.c_str(),L"NativeIsland",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)==IDYES&&
+     !request_app_close(row))MessageBoxW(window_,L"Pencereye kapatma isteği gönderilemedi.",L"NativeIsland",MB_ICONWARNING);
+}
+
 void IslandWindow::show_menu(POINT point) {
   HMENU menu = CreatePopupMenu();
-  AppendMenuW(menu, MF_STRING, CmdToggle, expanded_ ? L"Küçült" : L"Genişlet");
-  AppendMenuW(menu,MF_STRING,CmdHide,manually_hidden_?L"Adayı göster":L"Adayı tamamen gizle");
-  AppendMenuW(menu,MF_STRING,CmdSettings,L"Ayarlar / Konum / Kısayol");
-  AppendMenuW(menu,MF_STRING,CmdReminders,L"Hatırlatıcı ekle…");
-  AppendMenuW(menu, MF_STRING | (config_.hover_expand ? MF_CHECKED : 0), CmdHover, L"Fareyle genişlet");
+  AppendMenuW(menu, MF_STRING, CmdToggle, expanded_ ? strings::msg_collapse() : strings::msg_expand());
+  AppendMenuW(menu,MF_STRING,CmdHide,manually_hidden_?strings::msg_show_island():strings::msg_hide_island());
+  AppendMenuW(menu,MF_STRING,CmdSettings,strings::msg_settings_position_shortcut());
+  AppendMenuW(menu,MF_STRING,CmdReminders,strings::msg_add_reminder_alt());
+  const wchar_t* shortcuts[]{strings::msg_quick_tools(),strings::msg_quick_tools_ctrl_alt_space(),strings::msg_quick_tools_alt_space(),strings::msg_quick_tools_ctrl_shift_space()};
+  AppendMenuW(menu,MF_STRING,CmdUtilities,(utility_hotkey_||!config_.utility_shortcut)?shortcuts[config_.utility_shortcut]:strings::msg_quick_tools_shortcut_unavailable());
+  if(auto controls=CreatePopupMenu()){
+    AppendMenuW(controls,MF_STRING,CmdUsage,track_usage_?strings::msg_stop_tracking_and_clear_totals():strings::msg_track_time_for_this_session());
+    if(track_usage_)AppendMenuW(controls,MF_STRING,CmdReport,strings::msg_today_and_last_7_days());
+    AppendMenuW(controls,MF_STRING,CmdResources,strings::msg_memory_use_applications());
+    AppendMenuW(controls,MF_STRING,CmdWifi,strings::msg_turn_wi_fi_on_or_off());
+    AppendMenuW(controls,MF_STRING,CmdBluetooth,strings::msg_turn_bluetooth_on_or_off());
+    SYSTEM_POWER_STATUS power{};
+    if(GetSystemPowerStatus(&power)){
+      auto battery=power.BatteryLifePercent<=100?std::format(L"Pil %{}",power.BatteryLifePercent):L"Pil verisi yok";
+      auto source=power.ACLineStatus==1?L"Prizde":power.ACLineStatus==0?L"Prizde değil":L"Güç kaynağı bilinmiyor";
+      auto label=battery+L" · "+source+(power.SystemStatusFlag==1?L" · Pil tasarrufu":L"");
+      AppendMenuW(controls,MF_GRAYED,0,label.c_str());
+    }
+    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(controls),strings::msg_system_controls());
+  }
+  if(auto ai=CreatePopupMenu()){
+    AppendMenuW(ai,MF_STRING,CmdChatGPT,L"ChatGPT");
+    AppendMenuW(ai,MF_STRING,CmdCopilot,L"Microsoft Copilot");
+    AppendMenuW(ai,MF_STRING,CmdGemini,L"Gemini");
+    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(ai),strings::english()?L"AI in browser":L"Tarayıcıda yapay zekâ");
+  }
+  if(auto shots=CreatePopupMenu()){
+    AppendMenuW(shots,MF_STRING,CmdDesktop,strings::msg_copy_all_screens_3_sec());
+    AppendMenuW(shots,MF_STRING,CmdActive,strings::msg_copy_visible_foreground_bounds_3_sec());
+    AppendMenuW(shots,MF_STRING,CmdRegion,strings::msg_select_region_windows_snipping_tool());
+    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(shots),strings::msg_screenshot());
+  }
+  AppendMenuW(menu, MF_STRING | (config_.hover_expand ? MF_CHECKED : 0), CmdHover, strings::msg_expand_on_hover_alt());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, CmdPrev, L"Önceki parça"); AppendMenuW(menu, MF_STRING, CmdPlay, L"Oynat / Duraklat"); AppendMenuW(menu, MF_STRING, CmdNext, L"Sonraki parça");
+  if(media_module_.running()){
+  AppendMenuW(menu,MF_STRING,CmdPlayer,strings::msg_next_player_automatic());
+  AppendMenuW(menu, MF_STRING, CmdPrev, strings::msg_previous_track()); AppendMenuW(menu, MF_STRING, CmdPlay, strings::msg_play_pause()); AppendMenuW(menu, MF_STRING, CmdNext, strings::msg_next_track());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING | (config_.clipboard_history ? MF_CHECKED : 0), CmdClipboard, L"Pano geçmişi (yalnızca bellek)");
-  AppendMenuW(menu, MF_STRING | (config_.start_with_windows ? MF_CHECKED : 0), CmdStartup, L"Windows ile başlat");
-  AppendMenuW(menu, MF_STRING | (view_.files.empty() ? MF_GRAYED : 0), CmdClearFiles, L"Dosya rafını temizle");
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); AppendMenuW(menu, MF_STRING, CmdExit, L"Çıkış");
+  }
+  AppendMenuW(menu, MF_STRING | (config_.clipboard_history ? MF_CHECKED : 0), CmdClipboard, config_.save_pinned_text?strings::msg_clipboard_history_encrypted_text_pins():strings::msg_clipboard_history_memory_only());
+  AppendMenuW(menu, MF_STRING | (config_.start_with_windows ? MF_CHECKED : 0), CmdStartup, strings::msg_run_at_sign_in_alt());
+  AppendMenuW(menu, MF_STRING | (view_.files.empty() ? MF_GRAYED : 0), CmdClearFiles, strings::msg_clear_shelf());
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); AppendMenuW(menu, MF_STRING, CmdExit, strings::msg_exit());
   SetForegroundWindow(window_); TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, window_, nullptr); DestroyMenu(menu);
 }
 
@@ -820,7 +1084,7 @@ void IslandWindow::activate(const HitTarget& target,float x) {
   case Action::tab:
     view_.page=static_cast<Page>(target.index);view_.scroll=0;view_.hovered=-1;
     config_.last_page=static_cast<int>(view_.page);config_writer_.enqueue(config_);resize_for_content();update_media_animation();
-    view_.page_opacity=0;page_transition_=std::chrono::steady_clock::now();SetTimer(window_,kPageFade,16,nullptr);break;
+    KillTimer(window_,kPageFade);view_.page_opacity=config_.reduced_motion?1.f:0.f;page_transition_=std::chrono::steady_clock::now();if(!config_.reduced_motion)SetTimer(window_,kPageFade,16,nullptr);break;
   case Action::settings:settings_.open(instance_,window_,config_,[this]{apply_settings();},&google_calendar_,&windows_notifications_);break;
   case Action::manage_reminders:open_reminders();break;
   case Action::complete_reminder:if(target.index<view_.reminders.size()){if(reminders_.complete(view_.reminders[target.index].id)){if(view_.notice_kind==7){view_.notice.clear();KillTimer(window_,kNotice);reminder_summary_open_=false;}reminder_events();}resize_for_content();render();}break;
@@ -853,9 +1117,9 @@ void IslandWindow::activate(const HitTarget& target,float x) {
     }break;
   case Action::toggle_clip:
     SendMessageW(window_,WM_COMMAND,CmdClipboard,0);break;
-  case Action::remove_clip:if(target.index<clipboard_.size()){clipboard_.erase(clipboard_.begin()+target.index);++clipboard_revision_;}view_.scroll=0;break;
-  case Action::clear_clip:std::erase_if(clipboard_,[](auto& clip){return !clip.pinned;});++clipboard_revision_;view_.scroll=0;break;
-  case Action::pin_clip:if(target.index<clipboard_.size()){clipboard_[target.index].pinned=!clipboard_[target.index].pinned;++clipboard_revision_;view_.scroll=0;}break;
+  case Action::remove_clip:if(target.index<view_.clipboard.size()){view_.clipboard.erase(view_.clipboard.begin()+target.index);save_pins();}view_.scroll=0;break;
+  case Action::clear_clip:std::erase_if(view_.clipboard,[](auto& clip){return !clip.pinned;});view_.scroll=0;break;
+  case Action::pin_clip:if(target.index<view_.clipboard.size()){view_.clipboard[target.index].pinned=!view_.clipboard[target.index].pinned;save_pins();view_.scroll=0;}break;
   case Action::search_clips:search_.open(instance_,window_,view_.clipboard_query,[this](std::wstring query){view_.clipboard_query=std::move(query);view_.scroll=0;resize_for_content();render();});break;
   case Action::volume:audio_.volume(std::clamp((x-target.rect.left)/(target.rect.right-target.rect.left),0.f,1.f));break;
   case Action::session_volume:audio_.session_volume(target.key,std::clamp((x-target.rect.left)/(target.rect.right-target.rect.left),0.f,1.f));break;
@@ -871,38 +1135,89 @@ void IslandWindow::activate(const HitTarget& target,float x) {
   case Action::mute_mic:{auto a=audio_.snapshot();audio_.mute(true,!a.mic_muted);break;}
   case Action::select_output:select_audio_output();break;
   case Action::sound_settings:ShellExecuteW(nullptr,L"open",L"ms-settings:sound",nullptr,nullptr,SW_SHOWNORMAL);break;
-  case Action::drag_file:break;
+  case Action::drag_file:if(target.index<view_.files.size())preview_.open(window_,view_.files[target.index]);break;
   case Action::add_app:add_application();break;
   case Action::launch_app:apps_.launch(target.index);break;
   case Action::remove_app:apps_.remove(target.index);view_.scroll=0;break;
-  case Action::preview_clip:if(target.index<clipboard_.size())show_clipboard_preview(instance_,window_,clipboard_[target.index]);break;
+  case Action::preview_clip:if(target.index<view_.clipboard.size())show_clipboard_preview(instance_,window_,view_.clipboard[target.index]);break;
   case Action::copy_clip:
-    if(target.index<clipboard_.size()){auto entry=clipboard_[target.index];copy_clipboard(window_,entry);}break;
+    if(target.index<view_.clipboard.size()){auto entry=view_.clipboard[target.index];copy_clipboard(window_,entry);}break;
   default:break;
   }
   resize_for_content();render();
 }
 
+void IslandWindow::save_pins(){
+  if(verification_||(!vault_enabled_&&!config_.save_pinned_text))return;
+  auto path=Config::path().parent_path()/L"pinned.dat";
+  bool ok=config_.save_pinned_text?clip_vault::save(path,view_.clipboard):clip_vault::save(path,{});
+  if(!ok){
+    MessageBoxW(window_,L"Sabit metin dosyası güncellenemedi. Önceki kayıtlar diskte kalmış olabilir.",L"NativeIsland",MB_ICONWARNING);
+    return;
+  }
+  vault_enabled_=config_.save_pinned_text;
+}
+void IslandWindow::sync_services(){
+  auto apply=[](Module& module,bool enabled){
+    if(enabled)module.Start();
+    else module.Stop();
+  };
+  apply(monitor_module_,config_.monitor_enabled);
+  apply(media_module_,config_.media_enabled);
+  apply(audio_module_,config_.audio_enabled);
+  view_.monitor_enabled=monitor_module_.running();
+  view_.media_enabled=media_module_.running();
+  view_.audio_enabled=audio_module_.running();
+  update_media_animation();
+}
 void IslandWindow::apply_settings() {
+  sync_services();
+  if(vault_enabled_!=config_.save_pinned_text)save_pins();
   update_theme();
-  if(!verification_)windows_notifications_.enable(config_.windows_notifications);
+  if(config_.windows_notifications)notification_module_.Start();
+  else notification_module_.Stop();
   if(!config_.windows_notifications){windows_notice_queue_.clear();clear_windows_notice();}
   else if(!config_.windows_notification_content)clear_windows_notice();
   if(!config_.smart_notifications){clear_windows_notice();view_.notice.clear();KillTimer(window_,kNotice);}
-  if(expire_clipboard(clipboard_,GetTickCount64(),config_.clipboard_ttl_minutes,config_.expire_pinned_clips)){++clipboard_revision_;view_.scroll=0;}
+  if(expire_clipboard(view_.clipboard,GetTickCount64(),config_.clipboard_ttl_minutes,config_.expire_pinned_clips)){view_.scroll=0;}
   if(!config_.pin_on_click&&state_==State::pinned)state_=State::expanded;
-  if(!verification_){UnregisterHotKey(window_,1);if(config_.hotkey_key&&!RegisterHotKey(window_,1,config_.hotkey_modifiers|MOD_NOREPEAT,config_.hotkey_key))MessageBoxW(window_,L"Kısayol kullanımda. Başka bir kombinasyon seçin.",L"NativeIsland",MB_OK|MB_ICONWARNING);}
+  if(!verification_){UnregisterHotKey(window_,1);bind_utilities();if(config_.hotkey_key&&!RegisterHotKey(window_,1,config_.hotkey_modifiers|MOD_NOREPEAT,config_.hotkey_key))MessageBoxW(window_,L"Kısayol kullanımda. Başka bir kombinasyon seçin.",L"NativeIsland",MB_OK|MB_ICONWARNING);}
   config_writer_.enqueue(config_);position();
   resize_for_content();
   if(expanded_)schedule_collapse();
   render();
 }
 
+void IslandWindow::load_clipboard_exclusions(){
+  blocked_sources_.clear();
+  try{
+    auto path=Config::path().parent_path()/L"clipboard-exclude.txt";
+    if(!std::filesystem::exists(path))return;
+    if(std::filesystem::file_size(path)>32768)throw std::runtime_error("limit");
+    std::ifstream file(path,std::ios::binary);
+    std::string line;
+    while(std::getline(file,line)){
+      if(line.starts_with("\xef\xbb\xbf"))line.erase(0,3);
+      if(line.ends_with('\r'))line.pop_back();
+      if(line.empty())continue;
+      std::wstring value(260,L'\0');
+      int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,line.data(),int(line.size()),value.data(),260);
+      if(!n||line.find('\0')!=line.npos||line.find_first_of("/\\")!=line.npos)
+        throw std::runtime_error("invalid");
+      value.resize(n);
+      blocked_sources_.push_back(std::move(value));
+    }
+    if(!file.eof())throw std::runtime_error("read");
+  }catch(...){
+    config_.clipboard_history=false;
+    MessageBoxW(window_,L"clipboard-exclude.txt okunamadı. Pano geçmişi kapatıldı.",L"NativeIsland",MB_ICONWARNING);
+  }
+}
 void IslandWindow::update_clipboard() {
-  if(!config_.clipboard_history)return;auto entry=read_clipboard(window_);
-  if((entry.image()||!entry.text.empty())&&(clipboard_.empty()||!(clipboard_.back()==entry))){clipboard_.push_back(std::move(entry));++clipboard_revision_;
-    auto bytes=[&]{size_t total=0;for(auto& clip:clipboard_)total+=clip.dib.size()+clip.pixels.size()+clip.text.size()*sizeof(wchar_t);return total;};
-    while(clipboard_.size()>100||bytes()>64*1024*1024){auto old=std::find_if(clipboard_.begin(),clipboard_.end(),[](auto& clip){return !clip.pinned;});if(old==clipboard_.end())break;clipboard_.erase(old);}}
+  if(!config_.clipboard_history)return;
+  if(remember_clip(view_.clipboard,read_clipboard(window_,blocked_sources_))){
+    auto bytes=[&]{size_t total=0;for(auto& clip:view_.clipboard)total+=clip.dib.size()+clip.pixels.size()+clip.text.size()*sizeof(wchar_t);return total;};
+    while(view_.clipboard.size()>100||bytes()>64*1024*1024){auto old=std::find_if(view_.clipboard.begin(),view_.clipboard.end(),[](auto& clip){return !clip.pinned;});if(old==view_.clipboard.end())break;view_.clipboard.erase(old);}}
   resize_for_content();render();
 }
 void IslandWindow::clear_windows_notice(){
@@ -912,7 +1227,7 @@ void IslandWindow::clear_windows_notice(){
   windows_notice_id_=0;KillTimer(window_,kNotice);
 }
 void IslandWindow::windows_notification_events(){
-  if(verification_||!config_.windows_notifications)return;
+  if(!notification_module_.running())return;
   // Never expose message content on a locked/noninteractive desktop.
   bool interactive=false;HDESK desktop=OpenInputDesktop(0,FALSE,DESKTOP_READOBJECTS);
   if(desktop){wchar_t name[128]{};DWORD bytes{};interactive=GetUserObjectInformationW(desktop,UOI_NAME,name,sizeof(name),&bytes)&&_wcsicmp(name,L"Default")==0;CloseDesktop(desktop);}
@@ -963,7 +1278,8 @@ void IslandWindow::show_reminder_notice(){
 }
 void IslandWindow::notify(std::wstring text,int kind,float value){if(verification_||!config_.smart_notifications||manually_hidden_||hidden_for_fullscreen_)return;clear_windows_notice();auto now=std::chrono::steady_clock::now();if(kind==0&&!view_.notice.empty()&&view_.notice_kind!=0&&std::chrono::duration<float>(now-notice_start_).count()<.7f)return;bool merge=kind==0&&!view_.notice.empty()&&view_.notice_kind==0;view_.notice=std::move(text);view_.notice_kind=kind;view_.notice_value=value;if(!merge){view_.notice_age=0;notice_start_=now;}notice_deadline_=now+std::chrono::milliseconds(2600);SetTimer(window_,kNotice,config_.reduced_motion?2600:16,nullptr);resize_for_content();render();}
 void IslandWindow::smart_events(){
-  auto a=audio_.snapshot();
+  const auto& a=view_.audio;
+  if(a.outputs!=previous_audio_.outputs)monitor_.devices_changed();
   if(audio_baseline_){
     if(!a.error.empty()&&a.error!=previous_audio_.error)notify(a.error,5);
     else if(a.mic_available&&previous_audio_.mic_available&&a.mic_muted!=previous_audio_.mic_muted)notify(a.mic_muted?L"Mikrofon sessize alındı":L"Mikrofon yeniden açık",a.mic_muted?1:6);
@@ -973,9 +1289,9 @@ void IslandWindow::smart_events(){
     else if(a.available&&std::lround(a.volume*100)!=std::lround(previous_audio_.volume*100))notify(std::format(L"Ses seviyesi · {:.0f}%",a.volume*100),0,a.volume);
   }
   if(a.available||a.mic_available)audio_baseline_=true;previous_audio_=a;
-  auto bluetooth=monitor_.snapshot().bluetooth_audio;
+  const auto& bluetooth=system_snapshot_.bluetooth_audio;
   if(bluetooth_baseline_&&bluetooth!=previous_bluetooth_)notify(bluetooth.empty()?L"Bluetooth ses bağlantısı kesildi":L"Bluetooth: "+bluetooth.front(),2);
-  bluetooth_baseline_=true;previous_bluetooth_=std::move(bluetooth);
+  bluetooth_baseline_=true;previous_bluetooth_=bluetooth;
   SYSTEM_POWER_STATUS power{};if(GetSystemPowerStatus(&power)&&!(power.BatteryFlag&128)&&power.BatteryLifePercent!=255){if(power.ACLineStatus==1||power.BatteryLifePercent>25)battery_warning_=0;else{int level=power.BatteryLifePercent<=10?10:power.BatteryLifePercent<=20?20:0;if(level&&(battery_warning_==0||level<battery_warning_)){battery_warning_=level;notify(std::format(L"Düşük pil · %{}",power.BatteryLifePercent),3);}}}
 }
 void IslandWindow::select_audio_output(){auto a=audio_.snapshot();if(!a.output_switch_supported){notify(L"Doğrudan çıkış seçimi desteklenmiyor",5);ShellExecuteW(nullptr,L"open",L"ms-settings:sound",nullptr,nullptr,SW_SHOWNORMAL);return;}HMENU menu=CreatePopupMenu();for(size_t i=0;i<a.outputs.size();++i)AppendMenuW(menu,MF_STRING|(a.outputs[i].id==a.output_id?MF_CHECKED:0),static_cast<UINT_PTR>(i+1),a.outputs[i].name.c_str());POINT point{};GetCursorPos(&point);outgoing_drag_=true;KillTimer(window_,kCollapseDelay);SetForegroundWindow(window_);UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,point.x,point.y,0,window_,nullptr);DestroyMenu(menu);if(choice&&choice<=a.outputs.size())audio_.output(a.outputs[choice-1].id);outgoing_drag_=false;schedule_collapse();}

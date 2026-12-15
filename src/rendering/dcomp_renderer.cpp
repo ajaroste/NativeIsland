@@ -1,4 +1,5 @@
 #include "rendering/dcomp_renderer.hpp"
+#include "ui/strings.hpp"
 #include <shlwapi.h>
 #include <format>
 #include <algorithm>
@@ -165,7 +166,12 @@ void DCompRenderer::draw_page(float width,const SystemSnapshot& system,const Med
   auto layer=D2D1::LayerParameters1();
   layer.opacity=view_->page_opacity;
   context_->PushLayer(layer,nullptr);
-  switch(view_->page){
+  const bool disabled=(view_->page==Page::widgets&&!view_->monitor_enabled)||
+    (view_->page==Page::media&&!view_->media_enabled)||(view_->page==Page::sound&&!view_->audio_enabled);
+  if(disabled){
+    draw_text(std::wstring(strings::modules())+L" · "+strings::msg_off(),
+      D2D1::RectF(20,100,width-20,170),14,D2D1::ColorF(view_->theme.secondary),DWRITE_TEXT_ALIGNMENT_CENTER);
+  }else switch(view_->page){
     case Page::widgets:widgets(system,width);break;
     case Page::media:media_page(media,width);break;
     case Page::sound:audio_controls(width);break;
@@ -211,6 +217,7 @@ HRESULT DCompRenderer::render(const SystemSnapshot& system,const MediaSnapshot& 
   {
   FrameSection draw(&FrameTimings::draw);
   if(cached_accent_!=view.theme.accent||cached_background_!=view.theme.background){icons_.clear();cached_accent_=view.theme.accent;cached_background_=view.theme.background;}
+  if(!view.media_enabled){artwork_.reset();artwork_version_=0;}
   view_=&view;hits_.clear();
   const float w=width_*96.f/dpi_-2*shadow_padding,h=height_*96.f/dpi_-2*shadow_padding,progress=std::clamp(view.expansion,0.f,1.f);
   const float content_width=std::max(w,view.content_width);
@@ -229,17 +236,53 @@ HRESULT DCompRenderer::render(const SystemSnapshot& system,const MediaSnapshot& 
   for(auto it=clip_images_.begin();it!=clip_images_.end();)if(std::none_of(view.clipboard.begin(),view.clipboard.end(),[&](auto& entry){return entry.id==it->first;}))it=clip_images_.erase(it);else ++it;
   context_->SetTransform(D2D1::Matrix3x2F::Translation(shadow_padding+motion_x_,shadow_padding));
   const float radius=h/2+(30-h/2)*progress;
-  for(int spread=12;spread>0;--spread) {
-    float s=static_cast<float>(spread);box(D2D1::RectF(-s,-s*.45f,w+s,h+s),radius+s,0,view.shadow*.014f);
+  // Combine neighboring translucent layers during motion. Preserve the
+  // composited opacity while reducing full-surface overdraw on WARP.
+  if(view.shadow>0){
+    const int stride=progress>0&&progress<1?3:2;
+    const float layer=1.f-view.shadow*.014f;
+    const float opacity=1.f-(stride==3?layer*layer*layer:layer*layer);
+    for(int spread=12;spread>0;spread-=stride){
+      float s=static_cast<float>(spread)-.5f*(stride-1);
+      box(D2D1::RectF(-s,-s*.45f,w+s,h+s),radius+s,0,opacity);
+    }
   }
   opacity_effect_->SetOpacity(view.notice_kind==8&&!view.notice.empty()?1.f:view.opacity);
   auto shape=island_geometry(w,h,radius,view.island_shape==1);
-  brush_->SetColor(D2D1::ColorF(view.theme.background));context_->FillGeometry(shape.get(),brush_.get());brush_->SetColor(D2D1::ColorF(view.theme.border));context_->DrawGeometry(shape.get(),brush_.get(),1);
+  if(!shape){
+    auto end=context_->EndDraw();
+    view_=nullptr;
+    return FAILED(end)?end:D2DERR_RECREATE_TARGET;
+  }
+  const bool glass=view.glass&&!windows_notice;
+  if(!glass)glint_.reset();
+  if(glass&&!glint_){
+    D2D1_GRADIENT_STOP stops[]{
+      {0.f,D2D1::ColorF(0xffffff,.20f)},
+      {.20f,D2D1::ColorF(0xffffff,.045f)},
+      {.48f,D2D1::ColorF(0xffffff,0.f)},
+      {1.f,D2D1::ColorF(0xb4d6ff,.09f)}
+    };
+    ComPtr<ID2D1GradientStopCollection> colors;
+    if(SUCCEEDED(context_->CreateGradientStopCollection(stops,4,D2D1_GAMMA_2_2,D2D1_EXTEND_MODE_CLAMP,colors.put()))){
+      auto props=D2D1::LinearGradientBrushProperties(D2D1::Point2F(),D2D1::Point2F(w,h));
+      context_->CreateLinearGradientBrush(&props,nullptr,colors.get(),glint_.put());
+    }
+  }
+  brush_->SetColor(D2D1::ColorF(view.theme.background,glint_?.89f:1.f));
+  context_->FillGeometry(shape.get(),brush_.get());
+  brush_->SetColor(D2D1::ColorF(view.theme.border));
+  context_->DrawGeometry(shape.get(),brush_.get(),1);
+  if(glint_){
+    glint_->SetEndPoint(D2D1::Point2F(w*.32f,h));
+    context_->FillGeometry(shape.get(),glint_.get());
+    context_->DrawGeometry(shape.get(),glint_.get(),1.5f);
+  }
   const float alpha=std::clamp(1-progress*3,0.f,1.f);
   if(alpha>0&&view.notice.empty()) {
     box(D2D1::RectF(13,7,36,30),12,view.theme.accent_soft,alpha);
     icon(!view.pending_today_reminders.empty()?Icon::bell:media.available?Icon::music:Icon::cpu,17,11,15,view.theme.accent);
-    const auto label=!view.pending_today_reminders.empty()?std::format(L"Bugün {} · {}",view.pending_today_reminders.size(),view.pending_today_reminders.front().title):media.available?media.title:system.ready?std::format(L"CPU {:.0f}%  |  RAM {:.0f}%",system.cpu_percent,system.ram_total?100.0*system.ram_used/system.ram_total:0):L"Sistem ölçülüyor…";
+    const auto label=!view.pending_today_reminders.empty()?std::format(L"Bugün {} · {}",view.pending_today_reminders.size(),view.pending_today_reminders.front().title):media.available?media.title:!view.monitor_enabled?L"NativeIsland":system.ready?std::format(L"CPU {:.0f}%  |  RAM {:.0f}%",system.cpu_percent,system.ram_total?100.0*system.ram_used/system.ram_total:0):L"Sistem ölçülüyor…";
     draw_text(label,D2D1::RectF(45,0,w-(system.bluetooth_audio.empty()?31.f:51.f),37),11,D2D1::ColorF(view.theme.text,alpha));
     if(!system.bluetooth_audio.empty())icon(Icon::bluetooth,w-49,12,13,view.theme.accent);
     if(media.available)for(int i=0;i<3;++i) {
@@ -341,7 +384,7 @@ HRESULT DCompRenderer::capture() {
 void DCompRenderer::discard_device() {
   page_bitmap_.reset();invalidate_page();page_hits_.clear();hits_.clear();
   if(frame_ready_){CloseHandle(frame_ready_);frame_ready_=nullptr;}capacity_width_=capacity_height_=0;swap_flags_=0;
-  app_icons_.clear();file_icons_.clear();clip_images_.clear();opacity_effect_.reset();artwork_.reset();artwork_version_=0;notice_logo_bitmap_.reset();notice_logo_source_.reset();notice_portrait_bitmap_.reset();notice_portrait_source_.reset();formats_.clear();notice_formats_.clear();icons_.clear();svg_context_.reset();brush_.reset();
+  app_icons_.clear();file_icons_.clear();clip_images_.clear();opacity_effect_.reset();artwork_.reset();artwork_version_=0;notice_logo_bitmap_.reset();notice_logo_source_.reset();notice_portrait_bitmap_.reset();notice_portrait_source_.reset();formats_.clear();notice_formats_.clear();icons_.clear();svg_context_.reset();glint_.reset();brush_.reset();
   if(context_)context_->SetTarget(nullptr);target_bitmap_.reset();context_.reset();swap_chain_.reset();visual_.reset();dcomp_target_.reset();dcomp_.reset();
   d2d_device_.reset();d2d_factory_.reset();dwrite_.reset();dxgi_device_.reset();d3d_.reset();
 }

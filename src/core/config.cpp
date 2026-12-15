@@ -54,16 +54,16 @@ std::optional<Fields> flat_json(std::string_view json) {
     if(json[pos++]!=',')return std::nullopt;
   }
 }
-int integer(const std::string& json, const char* key, int fallback) {
-  auto fields=flat_json(json);if(!fields)return fallback;
+int integer(const std::optional<Fields>& fields, const char* key, int fallback) {
+  if(!fields)return fallback;
   auto found=fields->find(key);if(found==fields->end())return fallback;
   auto& token=found->second;if(token=="true"||token=="false")return fallback;
   int result{};auto [end,error]=std::from_chars(token.data(),token.data()+token.size(),result);
   if(error==std::errc::result_out_of_range)throw std::out_of_range("config integer");
   return error==std::errc{}&&end==token.data()+token.size()?result:fallback;
 }
-bool boolean(const std::string& json, const char* key, bool fallback) {
-  auto fields=flat_json(json);if(!fields)return fallback;
+bool boolean(const std::optional<Fields>& fields, const char* key, bool fallback) {
+  if(!fields)return fallback;
   auto found=fields->find(key);if(found==fields->end())return fallback;
   return found->second=="true"?true:found->second=="false"?false:fallback;
 }
@@ -83,11 +83,12 @@ Config Config::load() {
   auto json=read_file(path());if(valid_json(json))return parse(json);
   auto backup=path();backup+=L".bak";return parse(read_file(backup));
 }
-Config Config::parse(const std::string& json) {
+Config Config::parse(const std::string& input) {
   Config c;
-  if (json.empty()) return c;
+  if (input.empty()) return c;
   try {
-  if (!valid_json(json)) return c;
+  const auto json=flat_json(input);
+  if (!json) return c;
   c.collapsed_width = integer(json, "collapsedWidth", c.collapsed_width);
   c.collapsed_height = integer(json, "collapsedHeight", c.collapsed_height);
   c.expanded_width = integer(json, "expandedWidth", c.expanded_width);
@@ -100,6 +101,9 @@ Config Config::parse(const std::string& json) {
   }
   c.monitor_index = integer(json, "monitorIndex", c.monitor_index);
   c.horizontal_percent=std::clamp(integer(json,"horizontalPercent",50),0,100);
+  for(int i=0;i<4;++i)
+    c.widgets.assign(i,integer(json,("widget"+std::to_string(i)).c_str(),i+1));
+  c.utility_shortcut=std::clamp(integer(json,"utilityShortcut",1),0,3);
   c.hotkey_key=std::clamp(integer(json,"hotkeyKey",0x49),0,255);
   c.hotkey_modifiers=integer(json,"hotkeyModifiers",3)&15;
   c.top_gap = std::clamp(integer(json, "topGap", integer(json, "offsetY", c.top_gap)), 0, 40);
@@ -107,12 +111,18 @@ Config Config::parse(const std::string& json) {
   c.hover_expand = boolean(json, "hoverExpand", c.hover_expand);
   c.clipboard_history = boolean(json, "clipboardHistory", c.clipboard_history);
   c.start_with_windows = boolean(json, "startWithWindows", c.start_with_windows);
+  c.media_enabled = boolean(json, "mediaEnabled", c.media_enabled);
+  c.audio_enabled = boolean(json, "audioEnabled", c.audio_enabled);
+  c.monitor_enabled = boolean(json, "monitorEnabled", c.monitor_enabled);
+  c.glass = boolean(json, "glass", c.glass);
   c.reduced_motion = boolean(json, "reducedMotion", c.reduced_motion);
   c.smart_notifications=boolean(json,"smartNotifications",true);
   c.windows_notifications=boolean(json,"windowsNotifications",false);
   c.windows_notification_content=boolean(json,"windowsNotificationContent",true);
   c.clipboard_ttl_minutes=std::clamp(integer(json,"clipboardTtl",30),0,1440);
+  c.save_pinned_text=boolean(json,"savePinnedText",false);
   c.expire_pinned_clips=boolean(json,"expirePinnedClips",false);
+  if(c.expire_pinned_clips||!c.clipboard_history)c.save_pinned_text=false;
   c.reminder_notifications=boolean(json,"reminderNotifications",true);
   c.reminder_morning_hour=std::clamp(integer(json,"reminderMorningHour",8),0,23);
   c.theme_index = std::clamp(integer(json, "theme", 0), 0, 5);
@@ -137,7 +147,7 @@ Config Config::parse(const std::string& json) {
 }
 
 bool Config::save() const {
-  auto previous=read_file(path());try{if(valid_json(previous)&&integer(previous,"version",0)>3)return false;}catch(...){return false;}
+  auto previous=read_file(path());try{if(integer(flat_json(previous),"version",0)>3)return false;}catch(...){return false;}
   std::error_code ec;
   std::filesystem::create_directories(path().parent_path(), ec);
   auto temporary=path();temporary+=L".tmp";
@@ -151,6 +161,11 @@ bool Config::save() const {
       << "  \"expandedHeight\": " << expanded_height << ",\n"
       << "  \"monitorIndex\": " << monitor_index << ",\n"
       << "  \"horizontalPercent\": " << horizontal_percent << ",\n"
+      << "  \"widget0\": " << widgets.slots[0] << ",\n"
+      << "  \"widget1\": " << widgets.slots[1] << ",\n"
+      << "  \"widget2\": " << widgets.slots[2] << ",\n"
+      << "  \"widget3\": " << widgets.slots[3] << ",\n"
+      << "  \"utilityShortcut\": " << utility_shortcut << ",\n"
       << "  \"hotkeyKey\": " << hotkey_key << ",\n"
       << "  \"hotkeyModifiers\": " << hotkey_modifiers << ",\n"
       << "  \"topGap\": " << std::clamp(top_gap, 0, 40) << ",\n"
@@ -171,11 +186,16 @@ bool Config::save() const {
       << "  \"hoverExpand\": " << (hover_expand ? "true" : "false") << ",\n"
       << "  \"clipboardHistory\": " << (clipboard_history ? "true" : "false") << ",\n"
       << "  \"startWithWindows\": " << (start_with_windows ? "true" : "false") << ",\n"
+      << "  \"mediaEnabled\": " << (media_enabled ? "true" : "false") << ",\n"
+      << "  \"audioEnabled\": " << (audio_enabled ? "true" : "false") << ",\n"
+      << "  \"monitorEnabled\": " << (monitor_enabled ? "true" : "false") << ",\n"
+      << "  \"glass\": " << (glass ? "true" : "false") << ",\n"
       << "  \"reducedMotion\": " << (reduced_motion ? "true" : "false") << ",\n"
       << "  \"smartNotifications\": " << (smart_notifications ? "true" : "false") << ",\n"
       << "  \"windowsNotifications\": " << (windows_notifications ? "true" : "false") << ",\n"
       << "  \"windowsNotificationContent\": " << (windows_notification_content ? "true" : "false") << ",\n"
       << "  \"clipboardTtl\": " << clipboard_ttl_minutes << ",\n"
+      << "  \"savePinnedText\": " << (save_pinned_text ? "true" : "false") << ",\n"
       << "  \"expirePinnedClips\": " << (expire_pinned_clips ? "true" : "false") << ",\n"
       << "  \"reminderNotifications\": " << (reminder_notifications ? "true" : "false") << ",\n"
       << "  \"reminderMorningHour\": " << reminder_morning_hour << "\n}\n";

@@ -59,6 +59,7 @@ private:
   std::vector<HitTarget> page_hits_;
   ComPtr<ID2D1Bitmap1> page_bitmap_;
   float page_width_{};
+  ComPtr<ID2D1LinearGradientBrush> glint_;
   ComPtr<ID2D1SolidColorBrush> brush_;
   ComPtr<ID2D1DeviceContext5> svg_context_;
   std::map<std::pair<int,unsigned>, ComPtr<ID2D1SvgDocument>> icons_;

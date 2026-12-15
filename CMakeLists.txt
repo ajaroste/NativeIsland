@@ -13,6 +13,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_executable(NativeIsland WIN32
+  src/services/file_search.cpp
+  src/services/weather.cpp
   src/app/NativeIsland.manifest
   src/app/version.rc
   src/app/main.cpp
@@ -39,7 +41,7 @@ target_compile_definitions(NativeIsland PRIVATE
 )
 target_compile_options(NativeIsland PRIVATE /W4 /permissive- /EHsc /utf-8)
 target_link_libraries(NativeIsland PRIVATE
-  d3d11 dxgi d2d1 dwrite dcomp dwmapi shell32 shlwapi iphlpapi windowsapp windowscodecs comdlg32 comctl32 pdh setupapi oleaut32 winhttp ws2_32 crypt32 bcrypt userenv
+  psapi d3d11 dxgi d2d1 dwrite dcomp dwmapi shell32 shlwapi iphlpapi windowsapp windowscodecs comdlg32 comctl32 pdh setupapi oleaut32 winhttp ws2_32 crypt32 bcrypt userenv
 )
 
 add_executable(NativeIslandStartup WIN32 src/app/logon_launcher.cpp)
@@ -50,13 +52,17 @@ add_dependencies(NativeIsland NativeIslandStartup)
 
 include(CTest)
 if(BUILD_TESTING)
-  add_executable(NativeIslandTests tests/test_core.cpp src/core/config.cpp src/services/app_launcher.cpp src/services/reminders.cpp src/services/google_calendar.cpp src/services/windows_notifications.cpp src/services/notification_icon_resolver.cpp)
+  add_executable(NativeIslandTests tests/test_core.cpp src/services/weather.cpp src/core/config.cpp src/services/app_launcher.cpp src/services/reminders.cpp src/services/google_calendar.cpp src/services/windows_notifications.cpp src/services/notification_icon_resolver.cpp)
   target_include_directories(NativeIslandTests PRIVATE src)
   target_compile_definitions(NativeIslandTests PRIVATE UNICODE _UNICODE NOMINMAX)
   target_compile_definitions(NativeIslandTests PRIVATE NI_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   target_link_libraries(NativeIslandTests PRIVATE shell32 shlwapi windowscodecs windowsapp winhttp ws2_32 crypt32 bcrypt userenv oleaut32)
   target_compile_options(NativeIslandTests PRIVATE /W4 /permissive- /EHsc /utf-8)
   add_test(NAME core COMMAND NativeIslandTests)
+  add_executable(UtilityTests tests/test_utilities.cpp)
+  target_include_directories(UtilityTests PRIVATE src)
+  target_compile_options(UtilityTests PRIVATE /utf-8)
+  add_test(NAME utilities COMMAND UtilityTests)
 endif()
 
 install(TARGETS NativeIsland NativeIslandStartup RUNTIME DESTINATION .)
@@ -65,3 +71,4 @@ install(FILES assets/LUCIDE-LICENSE.txt DESTINATION .)
 install(FILES docs/google-calendar-setup.md DESTINATION .)
 install(FILES docs/tasks-and-sound.md DESTINATION .)
 
+install(FILES docs/licenses/PixelPerch.txt DESTINATION licenses)

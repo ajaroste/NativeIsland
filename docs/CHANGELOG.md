@@ -1,5 +1,9 @@
 # NativeIsland development history
 
+## Unreleased · competitive utilities
+
+Adds local app and file search, UTF-8 and image previews, optional synchronized local lyrics, configurable system cards, four autosaved notes, stopwatch, local ICS import, weather, screenshot tools and permission-gated radio controls. Adds clipboard source exclusions and opt-in encrypted text pins. Windows CI now exercises the renderer and validates an unsigned MSIX. See the [usage guide](competitive-utilities.md) and [open gaps](KNOWN_LIMITATIONS.md).
+
 0.8.6 uses the available header space to show full tab labels, including Uygulamalar at the minimum panel width. Latest build: `out/build/tasks-fixes-x64/Release-labels/NativeIsland.exe`.
 
 0.8.5 hides completed tasks (including cached entries), fixes edit-change events incorrectly submitting the new-task form, and adds confirmed Google Tasks deletion. Only the Ekle button submits a task. Latest build: `out/build/tasks-fixes-x64/Release/NativeIsland.exe`.

@@ -5,7 +5,14 @@ param(
 $ErrorActionPreference='Stop'
 $repoRoot=Split-Path $PSScriptRoot -Parent
 $binaryPath=(Resolve-Path -LiteralPath $AppBinary).Path
-$sdkPath='C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64'
+$bin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
+$sdk = Get-ChildItem -Directory -LiteralPath $bin |
+  Where-Object { $_.Name -match '^10[.]0[.][0-9]+[.][0-9]+$' -and
+    (Test-Path (Join-Path $_.FullName 'x64/makeappx.exe')) -and
+    (Test-Path (Join-Path $_.FullName 'x64/signtool.exe')) } |
+  Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+if (!$sdk) { throw 'Windows SDK x64 packaging tools are required.' }
+$sdkPath = Join-Path $sdk.FullName 'x64'
 $stagePath=Join-Path $repoRoot ('out\msix-stage-'+[Guid]::NewGuid().ToString('N'))
 $outputPath=Join-Path $repoRoot 'installer\Output'
 New-Item -ItemType Directory -Path (Join-Path $stagePath 'Assets'),$outputPath -Force | Out-Null
@@ -13,6 +20,7 @@ Copy-Item -LiteralPath $binaryPath -Destination (Join-Path $stagePath 'NativeIsl
 Copy-Item -LiteralPath (Join-Path (Split-Path $binaryPath -Parent) 'NativeIslandStartup.exe') -Destination $stagePath
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'AppxManifest.xml') -Destination (Join-Path $stagePath 'AppxManifest.xml')
 Copy-Item -LiteralPath (Join-Path $repoRoot 'assets\LUCIDE-LICENSE.txt') -Destination $stagePath
+Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/licenses/PixelPerch.txt') -Destination $stagePath
 Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $stagePath
 Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\google-calendar-setup.md') -Destination $stagePath
 Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\tasks-and-sound.md') -Destination $stagePath

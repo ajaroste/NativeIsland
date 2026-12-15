@@ -32,5 +32,6 @@
   <rescap:Capability Name="allowElevation"/>
   <rescap:Capability Name="unvirtualizedResources"/>
   <uap3:Capability Name="userNotificationListener"/>
+  <DeviceCapability Name="radios"/>
  </Capabilities>
 </Package>
